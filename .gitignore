@@ -1,0 +1,8 @@
+# Reference
+/reference-cpp/
+
+# Build
+build/
+
+# Editor
+.vscode/
