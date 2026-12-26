@@ -1,7 +1,21 @@
 #define WIN32_LEAN_AND_MEAN
+#include <stdint.h>
 #include <windows.h>
+#include "overlay.h"
 
 static LPCWSTR kMainClass = L"CCrossMainWindow";
+static int kOverlaySize = 64;
+
+static void fill_test_cross(Overlay* overlay) {
+    const uint32_t red = UINT32_C(0xFF00FF00);
+    for (int y = 0; y < overlay->h; ++y) {
+        for (int x = 0; x < overlay->w; ++x) {
+            const bool vertical = x >= 31 && x < 33 && y >= 12 && y < 52;
+            const bool horizontal = y >= 31 && y < 33 && x >= 12 && x < 52;
+            overlay->pixels[y * overlay->w + x] = vertical || horizontal ? red : 0;
+        }
+    }
+}
 
 static void app_show_win32_error(const wchar_t* operation, DWORD error) {
     LPWSTR message = NULL;
@@ -14,6 +28,7 @@ static void app_show_win32_error(const wchar_t* operation, DWORD error) {
 typedef struct App {
     HINSTANCE instance;
     HWND main_window;
+    Overlay overlay;
 } App;
 
 static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
@@ -26,7 +41,10 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
         }
         case WM_DESTROY: {
             App* app = (App*)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
-            if (app != NULL) app->main_window = NULL;
+            if (app != NULL) {
+                overlay_dtor(&app->overlay);
+                app->main_window = NULL;
+            }
             PostQuitMessage(0);
             return 0;
         }
@@ -67,6 +85,24 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
         return 1;
     }
 
+    const int overlay_x = (GetSystemMetrics(SM_CXSCREEN) - kOverlaySize) / 2;
+    const int overlay_y = (GetSystemMetrics(SM_CYSCREEN) - kOverlaySize) / 2;
+
+    SetLastError(0);
+    if (!overlay_ctor(&app.overlay, hInstance, overlay_x, overlay_y, kOverlaySize, kOverlaySize)) {
+        app_show_win32_error(L"overlay_ctor", GetLastError());
+        DestroyWindow(window);
+        return 1;
+    }
+
+    fill_test_cross(&app.overlay);
+    SetLastError(0);
+    if (!overlay_present(&app.overlay)) {
+        app_show_win32_error(L"overlay_present", GetLastError());
+        DestroyWindow(window);
+        return 1;
+    }
+
     app.main_window = window;
     ShowWindow(window, nShowCmd);
     UpdateWindow(window);
@@ -77,6 +113,5 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
-
     return result == -1 ? 1 : (int)msg.wParam;
 }
