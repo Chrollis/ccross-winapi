@@ -21,7 +21,7 @@ target_link_libraries(ccross_winapi PRIVATE
 )
 
 target_compile_definitions(ccross_winapi PRIVATE
-    $<$<CONFIG:RELEASE>:CW_NDEBUG=1>
+    $<$<CONFIG:RELEASE>:CW_NDEBUG=1> UNICODE
 )
 
 ccross_enable_warnings(ccross_winapi)
