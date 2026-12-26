@@ -6,6 +6,10 @@
 static LPCWSTR kMainClass = L"CCrossMainWindow";
 static int kOverlaySize = 64;
 
+enum {
+    kMsgUpdateOverlay = WM_APP + 1,
+};
+
 static void fill_test_cross(Overlay* overlay) {
     const uint32_t red = UINT32_C(0xFF00FF00);
     for (int y = 0; y < overlay->h; ++y) {
@@ -31,16 +35,87 @@ typedef struct App {
     Overlay overlay;
 } App;
 
+static bool app_main_is_foreground(const App* app) {
+    if (app->main_window == NULL || app->overlay.window == NULL) return false;
+    if (!IsWindow(app->main_window)) return false;
+    if (!IsWindowVisible(app->main_window)) return false;
+    if (IsIconic(app->main_window)) return false;
+    return GetForegroundWindow() == app->main_window;
+}
+
+static void app_update_overlay(App* app) {
+    if (app == NULL || app->overlay.window == NULL) return;
+    if (!app_main_is_foreground(app)) {
+        ShowWindow(app->overlay.window, SW_HIDE);
+        return;
+    }
+
+    RECT client;
+    POINT origin = {0, 0};
+    if (!GetClientRect(app->main_window, &client) || !ClientToScreen(app->main_window, &origin)) {
+        ShowWindow(app->overlay.window, SW_HIDE);
+        return;
+    }
+    if (client.right <= client.left || client.bottom <= client.top) {
+        ShowWindow(app->overlay.window, SW_HIDE);
+        return;
+    }
+
+    app->overlay.x = origin.x + (client.right - client.left - app->overlay.w) / 2;
+    app->overlay.y = origin.y + (client.bottom - client.top - app->overlay.h) / 2;
+
+    if (!overlay_present(&app->overlay)) {
+        ShowWindow(app->overlay.window, SW_HIDE);
+        return;
+    }
+    if (!SetWindowPos(app->overlay.window, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)) {
+        ShowWindow(app->overlay.window, SW_HIDE);
+    }
+}
+
 static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    App* app = (App*)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
     switch (msg) {
         case WM_NCCREATE: {
             const CREATESTRUCTW* create = (const CREATESTRUCTW*)lParam;
-            App* app = (App*)create->lpCreateParams;
+            app = (App*)create->lpCreateParams;
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, (LONG_PTR)app);
             return DefWindowProcW(hwnd, msg, wParam, lParam);
         }
+        case kMsgUpdateOverlay:
+            if (app != NULL) app_update_overlay(app);
+            return 0;
+        case WM_ACTIVATE:
+            if (app != NULL && app->overlay.window != NULL) {
+                if (LOWORD(wParam) == WA_INACTIVE) {
+                    ShowWindow(app->overlay.window, SW_HIDE);
+                } else {
+                    PostMessageW(hwnd, kMsgUpdateOverlay, 0, 0);
+                }
+            }
+            return DefWindowProcW(hwnd, msg, wParam, lParam);
+        case WM_WINDOWPOSCHANGED: {
+            const LRESULT result = DefWindowProcW(hwnd, msg, wParam, lParam);
+            if (app != NULL && app->overlay.window != NULL) {
+                if (app_main_is_foreground(app)) {
+                    app_update_overlay(app);
+                } else {
+                    ShowWindow(app->overlay.window, SW_HIDE);
+                }
+            }
+            return result;
+        }
+        case WM_SIZE:
+            if (app != NULL && app->overlay.window != NULL && wParam == SIZE_MINIMIZED) {
+                ShowWindow(app->overlay.window, SW_HIDE);
+            }
+            return DefWindowProcW(hwnd, msg, wParam, lParam);
+        case WM_SHOWWINDOW:
+            if (app != NULL && app->overlay.window != NULL && !wParam) {
+                ShowWindow(app->overlay.window, SW_HIDE);
+            }
+            return DefWindowProcW(hwnd, msg, wParam, lParam);
         case WM_DESTROY: {
-            App* app = (App*)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
             if (app != NULL) {
                 overlay_dtor(&app->overlay);
                 app->main_window = NULL;
@@ -95,17 +170,11 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
         return 1;
     }
 
-    fill_test_cross(&app.overlay);
-    SetLastError(0);
-    if (!overlay_present(&app.overlay)) {
-        app_show_win32_error(L"overlay_present", GetLastError());
-        DestroyWindow(window);
-        return 1;
-    }
-
     app.main_window = window;
+    fill_test_cross(&app.overlay);
     ShowWindow(window, nShowCmd);
     UpdateWindow(window);
+    PostMessageW(window, kMsgUpdateOverlay, 0, 0);
 
     MSG msg;
     BOOL result;

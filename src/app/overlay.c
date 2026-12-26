@@ -56,8 +56,8 @@ bool overlay_ctor(Overlay* overlay, HINSTANCE hInstance, int x, int y, int w, in
     }
 
     overlay->window = CreateWindowExW(
-        WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_NOACTIVATE, kOverlayClass, L"", WS_POPUP, x, y, w, h,
-        NULL, NULL, hInstance, NULL);
+        WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE, kOverlayClass, L"", WS_POPUP, x, y, w, h, NULL, NULL,
+        hInstance, NULL);
     if (overlay->window == NULL) return overlay_ctor_failed(overlay);
 
     HDC screen_dc = GetDC(NULL);
