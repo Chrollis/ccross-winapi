@@ -1,24 +1,60 @@
 #define WIN32_LEAN_AND_MEAN
 #include <stdint.h>
 #include <windows.h>
+#include "cw_render.h"
 #include "overlay.h"
 
 static LPCWSTR kMainClass = L"CCrossMainWindow";
-static int kOverlaySize = 64;
+static int kOverlaySize = 128;
 
 enum {
     kMsgUpdateOverlay = WM_APP + 1,
 };
+static int t = 0;
 
-static void fill_test_cross(Overlay* overlay) {
-    const uint32_t red = UINT32_C(0xFF00FF00);
-    for (int y = 0; y < overlay->h; ++y) {
-        for (int x = 0; x < overlay->w; ++x) {
-            const bool vertical = x >= 31 && x < 33 && y >= 12 && y < 52;
-            const bool horizontal = y >= 31 && y < 33 && x >= 12 && x < 52;
-            overlay->pixels[y * overlay->w + x] = vertical || horizontal ? red : 0;
-        }
-    }
+static void render_test_crosshair(Overlay* overlay) {
+    CW_Surface surface = {
+        .pixels = overlay->pixels,
+        .w = overlay->w,
+        .h = overlay->h,
+    };
+    const CW_Color green = {0, 255, 0, 255};
+
+    cw_render_clear(&surface);
+
+    CW_Cross cross = {
+        .inner_ring =
+            {
+                .enabled = true,
+                .radius = 1,
+                .thickness = 2,
+                .color = green,
+            },
+        .arms =
+            {
+                .enabled = true,
+                .right = true,
+                .up = true,
+                .left = true,
+                .down = true,
+                .gap = 5,
+                .length = 18,
+                .thickness = 2,
+                .color = green,
+            },
+        .outer_ring =
+            {
+                .enabled = true,
+                .radius = 20,
+                .thickness = 2,
+                .color = green,
+            },
+        .center_x = overlay->w / 2,
+        .center_y = overlay->h / 2,
+        .angle_deg = t,
+    };
+
+    cw_render_draw_cross(&surface, &cross);
 }
 
 static void app_show_win32_error(const wchar_t* operation, DWORD error) {
@@ -76,6 +112,18 @@ static void app_update_overlay(App* app) {
 static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     App* app = (App*)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
     switch (msg) {
+        case WM_KEYDOWN: {
+            if (wParam == VK_SPACE) {
+                t += 1;
+                render_test_crosshair(&app->overlay);
+                app_update_overlay(app);
+            } else if (wParam == VK_SHIFT) {
+                t -= 1;
+                render_test_crosshair(&app->overlay);
+                app_update_overlay(app);
+            }
+            return DefWindowProc(hwnd, msg, wParam, lParam);
+        }
         case WM_NCCREATE: {
             const CREATESTRUCTW* create = (const CREATESTRUCTW*)lParam;
             app = (App*)create->lpCreateParams;
@@ -171,7 +219,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
     }
 
     app.main_window = window;
-    fill_test_cross(&app.overlay);
+    render_test_crosshair(&app.overlay);
     ShowWindow(window, nShowCmd);
     UpdateWindow(window);
     PostMessageW(window, kMsgUpdateOverlay, 0, 0);

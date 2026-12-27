@@ -1,5 +1,6 @@
 set(CORE_SOURCES
     cw_exception.c
+    cw_render.c
     cw_vector.c
 )
 
