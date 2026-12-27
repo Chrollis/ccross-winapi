@@ -1,7 +1,12 @@
 #define WIN32_LEAN_AND_MEAN
+#include <Windows.h>
+#include <objbase.h>
 #include <stdint.h>
-#include <windows.h>
+#include <string.h>
+#include <wchar.h>
+#include "config.h"
 #include "cw_render.h"
+#include "image.h"
 #include "overlay.h"
 
 static LPCWSTR kMainClass = L"CCrossMainWindow";
@@ -10,51 +15,18 @@ static int kOverlaySize = 128;
 enum {
     kMsgUpdateOverlay = WM_APP + 1,
 };
-static int t = 0;
 
-static void render_test_crosshair(Overlay* overlay) {
+static void render_crosshair(CW_Overlay* overlay, const CW_Config* config) {
     CW_Surface surface = {
         .pixels = overlay->pixels,
         .w = overlay->w,
         .h = overlay->h,
     };
-    const CW_Color green = {0, 255, 0, 255};
 
     cw_render_clear(&surface);
-
-    CW_Cross cross = {
-        .inner_ring =
-            {
-                .enabled = true,
-                .radius = 1,
-                .thickness = 2,
-                .color = green,
-            },
-        .arms =
-            {
-                .enabled = true,
-                .right = true,
-                .up = true,
-                .left = true,
-                .down = true,
-                .gap = 5,
-                .length = 18,
-                .thickness = 2,
-                .color = green,
-            },
-        .outer_ring =
-            {
-                .enabled = true,
-                .radius = 20,
-                .thickness = 2,
-                .color = green,
-            },
-        .center_x = overlay->w / 2,
-        .center_y = overlay->h / 2,
-        .angle_deg = t,
-    };
-
-    cw_render_draw_cross(&surface, &cross);
+    if (config->cross_enabled) {
+        cw_render_draw_cross(&surface, &config->crosshair);
+    }
 }
 
 static void app_show_win32_error(const wchar_t* operation, DWORD error) {
@@ -65,13 +37,77 @@ static void app_show_win32_error(const wchar_t* operation, DWORD error) {
     LocalFree(message);
 }
 
-typedef struct App {
+static bool app_executable_dir(wchar_t out[MAX_PATH]) {
+    wchar_t module_path[MAX_PATH];
+    const DWORD length = GetModuleFileNameW(NULL, module_path, MAX_PATH);
+    if (length == 0) return false;
+    if (length == MAX_PATH) {
+        SetLastError(ERROR_INSUFFICIENT_BUFFER);
+        return false;
+    }
+
+    size_t dir_length = length;
+    while (dir_length > 0 && module_path[dir_length - 1] != L'\\' && module_path[dir_length - 1] != L'/') {
+        --dir_length;
+    }
+    if (dir_length == 0) {
+        SetLastError(ERROR_BAD_PATHNAME);
+        return false;
+    }
+
+    memcpy(out, module_path, dir_length * sizeof(wchar_t));
+    out[dir_length] = L'\0';
+    return true;
+}
+
+static bool app_path_is_absolute(const wchar_t* path) {
+    if (path[0] == L'\\' && path[1] == L'\\') return true;
+    const bool drive_letter =
+        (path[0] >= L'A' && path[0] <= L'Z') || (path[0] >= L'a' && path[0] <= L'z');
+    return drive_letter && path[1] == L':' && (path[2] == L'\\' || path[2] == L'/');
+}
+
+static bool app_join_path(const wchar_t* base, const wchar_t* path, wchar_t out[MAX_PATH]) {
+    if (path == NULL || path[0] == L'\0') {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return false;
+    }
+
+    const size_t path_length = wcslen(path);
+    if (app_path_is_absolute(path)) {
+        if (path_length >= MAX_PATH) {
+            SetLastError(ERROR_FILENAME_EXCED_RANGE);
+            return false;
+        }
+        memcpy(out, path, (path_length + 1) * sizeof(wchar_t));
+        return true;
+    }
+
+    const size_t base_length = wcslen(base);
+    const bool needs_separator =
+        base_length > 0 && base[base_length - 1] != L'\\' && base[base_length - 1] != L'/';
+    const size_t total_length = base_length + (needs_separator ? 1u : 0u) + path_length;
+    if (total_length >= MAX_PATH) {
+        SetLastError(ERROR_FILENAME_EXCED_RANGE);
+        return false;
+    }
+
+    memcpy(out, base, base_length * sizeof(wchar_t));
+    size_t offset = base_length;
+    if (needs_separator) out[offset++] = L'\\';
+    memcpy(out + offset, path, (path_length + 1) * sizeof(wchar_t));
+    return true;
+}
+
+typedef struct CW_App {
     HINSTANCE instance;
     HWND main_window;
-    Overlay overlay;
-} App;
+    CW_Overlay overlay;
+    CW_Config config;
+    wchar_t config_path[MAX_PATH];
+} CW_App;
 
-static bool app_main_is_foreground(const App* app) {
+static bool app_main_is_foreground(const CW_App* app) {
     if (app->main_window == NULL || app->overlay.window == NULL) return false;
     if (!IsWindow(app->main_window)) return false;
     if (!IsWindowVisible(app->main_window)) return false;
@@ -79,9 +115,9 @@ static bool app_main_is_foreground(const App* app) {
     return GetForegroundWindow() == app->main_window;
 }
 
-static void app_update_overlay(App* app) {
+static void app_update_overlay(CW_App* app) {
     if (app == NULL || app->overlay.window == NULL) return;
-    if (!app_main_is_foreground(app)) {
+    if (!app->config.cross_enabled || !app_main_is_foreground(app)) {
         ShowWindow(app->overlay.window, SW_HIDE);
         return;
     }
@@ -109,24 +145,25 @@ static void app_update_overlay(App* app) {
     }
 }
 
-static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
-    App* app = (App*)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
-    switch (msg) {
-        case WM_KEYDOWN: {
-            if (wParam == VK_SPACE) {
-                t += 1;
-                render_test_crosshair(&app->overlay);
-                app_update_overlay(app);
-            } else if (wParam == VK_SHIFT) {
-                t -= 1;
-                render_test_crosshair(&app->overlay);
-                app_update_overlay(app);
-            }
-            return DefWindowProc(hwnd, msg, wParam, lParam);
+static void app_load_configured_image(CW_App* app, const wchar_t* executable_dir) {
+    CW_Image image = {0};
+    if (app->config.image_path[0] != L'\0') {
+        wchar_t image_path[MAX_PATH];
+        if (app_join_path(executable_dir, app->config.image_path, image_path)) {
+            cw_image_load_wic(image_path, &image);
         }
+    }
+
+    cw_image_destroy(&app->config.crosshair.image);
+    app->config.crosshair.image = image;
+}
+
+static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    CW_App* app = (CW_App*)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
+    switch (msg) {
         case WM_NCCREATE: {
             const CREATESTRUCTW* create = (const CREATESTRUCTW*)lParam;
-            app = (App*)create->lpCreateParams;
+            app = (CW_App*)create->lpCreateParams;
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, (LONG_PTR)app);
             return DefWindowProcW(hwnd, msg, wParam, lParam);
         }
@@ -180,9 +217,37 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
     (void)hPrevInstance;
     (void)lpCmdLine;
 
-    App app = {
+    CW_App app = {
         .instance = hInstance,
     };
+    bool com_initialized = false;
+    int exit_code = 1;
+
+    const HRESULT com_result = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+    if (FAILED(com_result)) {
+        app_show_win32_error(L"CoInitializeEx", (DWORD)com_result);
+        return 1;
+    }
+    com_initialized = true;
+
+    wchar_t executable_dir[MAX_PATH];
+    if (!app_executable_dir(executable_dir)) {
+        app_show_win32_error(L"GetModuleFileNameW", GetLastError());
+        goto cleanup;
+    }
+    if (!app_join_path(executable_dir, L"ccross.ini", app.config_path)) {
+        app_show_win32_error(L"config path", GetLastError());
+        goto cleanup;
+    }
+    if (!cw_config_load(app.config_path, &app.config)) {
+        app_show_win32_error(L"cw_config_load", GetLastError());
+        goto cleanup;
+    }
+    if (!cw_config_save(app.config_path, &app.config)) {
+        app_show_win32_error(L"cw_config_save", GetLastError());
+        goto cleanup;
+    }
+    app_load_configured_image(&app, executable_dir);
 
     WNDCLASSW window_class = {
         .lpfnWndProc = MainWndProc,
@@ -196,7 +261,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
     SetLastError(0);
     if (RegisterClassW(&window_class) == 0) {
         app_show_win32_error(L"RegisterClassW", GetLastError());
-        return 1;
+        goto cleanup;
     }
 
     SetLastError(0);
@@ -205,8 +270,9 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
         NULL, hInstance, &app);
     if (window == NULL) {
         app_show_win32_error(L"CreateWindowExW", GetLastError());
-        return 1;
+        goto cleanup;
     }
+    app.main_window = window;
 
     const int overlay_x = (GetSystemMetrics(SM_CXSCREEN) - kOverlaySize) / 2;
     const int overlay_y = (GetSystemMetrics(SM_CYSCREEN) - kOverlaySize) / 2;
@@ -214,12 +280,10 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
     SetLastError(0);
     if (!overlay_ctor(&app.overlay, hInstance, overlay_x, overlay_y, kOverlaySize, kOverlaySize)) {
         app_show_win32_error(L"overlay_ctor", GetLastError());
-        DestroyWindow(window);
-        return 1;
+        goto cleanup;
     }
 
-    app.main_window = window;
-    render_test_crosshair(&app.overlay);
+    render_crosshair(&app.overlay, &app.config);
     ShowWindow(window, nShowCmd);
     UpdateWindow(window);
     PostMessageW(window, kMsgUpdateOverlay, 0, 0);
@@ -230,5 +294,14 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
-    return result == -1 ? 1 : (int)msg.wParam;
+    exit_code = result == -1 ? 1 : (int)msg.wParam;
+
+cleanup:
+    if (app.main_window != NULL && IsWindow(app.main_window)) {
+        DestroyWindow(app.main_window);
+    }
+    overlay_dtor(&app.overlay);
+    cw_image_destroy(&app.config.crosshair.image);
+    if (com_initialized) CoUninitialize();
+    return exit_code;
 }

@@ -7,7 +7,7 @@ static LRESULT CALLBACK OverlayWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
     return DefWindowProcW(hwnd, msg, wParam, lParam);
 }
 
-void overlay_dtor(Overlay* overlay) {
+void overlay_dtor(CW_Overlay* overlay) {
     if (overlay->window != NULL) {
         DestroyWindow(overlay->window);
         overlay->window = NULL;
@@ -31,14 +31,14 @@ void overlay_dtor(Overlay* overlay) {
     overlay->h = 0;
 }
 
-static bool overlay_ctor_failed(Overlay* overlay) {
+static bool overlay_ctor_failed(CW_Overlay* overlay) {
     const DWORD error = GetLastError();
     overlay_dtor(overlay);
     SetLastError(error);
     return false;
 }
 
-bool overlay_ctor(Overlay* overlay, HINSTANCE hInstance, int x, int y, int w, int h) {
+bool overlay_ctor(CW_Overlay* overlay, HINSTANCE hInstance, int x, int y, int w, int h) {
     if (w <= 0 || h <= 0) {
         SetLastError(ERROR_INVALID_PARAMETER);
         return overlay_ctor_failed(overlay);
@@ -104,7 +104,7 @@ bool overlay_ctor(Overlay* overlay, HINSTANCE hInstance, int x, int y, int w, in
     return true;
 }
 
-bool overlay_present(Overlay* overlay) {
+bool overlay_present(CW_Overlay* overlay) {
     if (overlay->window == NULL || overlay->dc == NULL) {
         SetLastError(ERROR_INVALID_STATE);
         return false;

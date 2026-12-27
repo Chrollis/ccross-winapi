@@ -1,6 +1,8 @@
 set(APP_SOURCES
     main.c
+    config.c
     overlay.c
+    image.c
 )
 
 set(APP_RESOURCE "${CMAKE_CURRENT_BINARY_DIR}/ccross.rc")

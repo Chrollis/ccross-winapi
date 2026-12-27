@@ -7,3 +7,29 @@ endfunction()
 
 ccross_add_test(test_vector test_vector.c)
 ccross_add_test(test_render test_render.c)
+
+add_executable(test_config
+    test_config.c
+    "${CMAKE_SOURCE_DIR}/src/app/config.c"
+)
+target_include_directories(test_config PRIVATE "${CMAKE_SOURCE_DIR}/src/app")
+target_link_libraries(test_config PRIVATE ccross_core)
+ccross_enable_warnings(test_config)
+add_test(NAME test_config COMMAND test_config)
+
+add_executable(test_image
+    test_image.c
+    "${CMAKE_SOURCE_DIR}/src/app/image.c"
+)
+target_include_directories(test_image PRIVATE "${CMAKE_SOURCE_DIR}/src/app")
+target_link_libraries(test_image PRIVATE
+    ccross_core
+    ole32
+    uuid
+    windowscodecs
+)
+target_compile_definitions(test_image PRIVATE
+    CCROSS_TEST_ICON_PNG=L"${CMAKE_SOURCE_DIR}/assets/icon.png"
+)
+ccross_enable_warnings(test_image)
+add_test(NAME test_image COMMAND test_image)

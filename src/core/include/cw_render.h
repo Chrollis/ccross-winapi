@@ -53,6 +53,10 @@ typedef struct CW_Arm {
 void cw_render_draw_arm(
     CW_Surface* surface, int cx, int cy, int gap, int length, int thickness, int angle_deg, CW_Color c);
 
+/*
+ * Pixels are premultiplied 0xAARRGGBB. The owner of CW_Image owns pixels;
+ * NULL means there is no image.
+ */
 typedef struct CW_Image {
     uint32_t* pixels;
     int w, h;
@@ -60,6 +64,10 @@ typedef struct CW_Image {
 
 void cw_render_draw_image(CW_Surface* surface, const CW_Image* img, int x, int y);
 
+/*
+ * cross_x and cross_y offset the crosshair from the surface center.
+ * image_x and image_y are absolute surface coordinates.
+ */
 typedef struct CW_Cross {
     CW_Ring inner_ring;
     CW_Arm arms;

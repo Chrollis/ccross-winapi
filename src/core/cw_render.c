@@ -317,6 +317,10 @@ void cw_render_draw_cross(CW_Surface* surface, const CW_Cross* cross) {
     int cc_x = surface->w / 2 + cross->cross_x;
     int cc_y = surface->h / 2 + cross->cross_y;
 
+    if (cross->image.pixels != NULL) {
+        cw_render_draw_image(surface, &cross->image, cross->image_x, cross->image_y);
+    }
+
     if (cross->inner_ring.enabled) {
         cw_render_draw_ring(
             surface, cc_x, cc_y, cross->inner_ring.radius, cross->inner_ring.thickness, cross->inner_ring.color);
@@ -340,10 +344,6 @@ void cw_render_draw_cross(CW_Surface* surface, const CW_Cross* cross) {
     if (cross->outer_ring.enabled) {
         cw_render_draw_ring(
             surface, cc_x, cc_y, cross->outer_ring.radius, cross->outer_ring.thickness, cross->outer_ring.color);
-    }
-
-    if (cross->image.pixels != NULL) {
-        cw_render_draw_image(surface, &cross->image, cross->image_x, cross->image_y);
     }
 }
 

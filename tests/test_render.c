@@ -367,8 +367,6 @@ static int test_arms(void) {
         cross.arms.length = 8;
         cross.arms.thickness = 1;
         cross.arms.color = color;
-        cross.center_x = 15;
-        cross.center_y = 15;
         cross.angle_deg = 30;
 
         uint32_t pixels[31 * 31] = {0};
@@ -380,6 +378,31 @@ static int test_arms(void) {
             }
         }
     }
+    return 0;
+}
+
+static int test_cross_composition_and_coordinates(void) {
+    uint32_t image_pixels[3 * 3];
+    for (int i = 0; i < 3 * 3; ++i) image_pixels[i] = UINT32_C(0xFF0000FF);
+
+    CW_Cross cross = {0};
+    cross.inner_ring.enabled = true;
+    cross.inner_ring.radius = 0;
+    cross.inner_ring.thickness = 1;
+    cross.inner_ring.color = (CW_Color){255, 0, 0, 255};
+    cross.cross_x = 1;
+    cross.cross_y = 0;
+    cross.image = (CW_Image){image_pixels, 3, 3};
+    cross.image_x = 4;
+    cross.image_y = 3;
+
+    uint32_t pixels[9 * 9] = {0};
+    CW_Surface surface = {pixels, 9, 9};
+    cw_render_draw_cross(&surface, &cross);
+
+    CHECK(pixels[4 * 9 + 5] == UINT32_C(0xFFFF0000));
+    CHECK(pixels[3 * 9 + 4] == UINT32_C(0xFF0000FF));
+    CHECK(pixels[0] == 0);
     return 0;
 }
 
@@ -525,6 +548,7 @@ int main(void) {
     if (test_all_grid_lines() != 0) return 1;
     if (test_bars() != 0) return 1;
     if (test_arms() != 0) return 1;
+    if (test_cross_composition_and_coordinates() != 0) return 1;
     if (test_midpoint_circle_and_disk() != 0) return 1;
     if (test_midpoint_ring() != 0) return 1;
     if (test_shape_clipping() != 0) return 1;
