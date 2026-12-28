@@ -8,7 +8,7 @@
 #include "path.h"
 
 static LPCWSTR kMainWndClass = L"CCrossMainWnd";
-static int kOverlaySize = 128;
+static int kInitialOverlaySize = 128;
 
 enum {
     kMsgUpdateOverlay = WM_APP + 1,
@@ -113,8 +113,18 @@ static void app_update_overlay(CW_App* app) {
         return;
     }
 
-    app->overlay.x = origin.x + (client.right - client.left - app->overlay.w) / 2;
-    app->overlay.y = origin.y + (client.bottom - client.top - app->overlay.h) / 2;
+    const int width = client.right - client.left;
+    const int height = client.bottom - client.top;
+    if (app->overlay.w != width || app->overlay.h != height) {
+        if (!overlay_resize(&app->overlay, width, height)) {
+            app_hide_overlay(app);
+            return;
+        }
+        app_render_crosshair(app);
+    }
+
+    app->overlay.x = origin.x;
+    app->overlay.y = origin.y;
 
     if (!overlay_present(&app->overlay)) {
         app_hide_overlay(app);
@@ -199,14 +209,14 @@ bool cw_app_init(CW_App* app, HINSTANCE hInstance) {
         NULL, NULL, hInstance, app);
     if (app->main_wnd == NULL) goto fail;
 
-    const int overlay_x = (GetSystemMetrics(SM_CXSCREEN) - kOverlaySize) / 2;
-    const int overlay_y = (GetSystemMetrics(SM_CYSCREEN) - kOverlaySize) / 2;
+    const int overlay_x = (GetSystemMetrics(SM_CXSCREEN) - kInitialOverlaySize) / 2;
+    const int overlay_y = (GetSystemMetrics(SM_CYSCREEN) - kInitialOverlaySize) / 2;
 
     operation = L"overlay_ctor";
     SetLastError(0);
     if (!overlay_ctor(
             &app->overlay, hInstance, overlay_x, overlay_y,
-            kOverlaySize, kOverlaySize)) {
+            kInitialOverlaySize, kInitialOverlaySize)) {
         goto fail;
     }
 

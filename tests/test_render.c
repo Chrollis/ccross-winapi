@@ -393,8 +393,8 @@ static int test_cross_composition_and_coordinates(void) {
     cross.cross_x = 1;
     cross.cross_y = 0;
     cross.image = (CW_Image){image_pixels, 3, 3};
-    cross.image_x = 4;
-    cross.image_y = 3;
+    cross.image_x = 1;
+    cross.image_y = 0;
 
     uint32_t pixels[9 * 9] = {0};
     CW_Surface surface = {pixels, 9, 9};

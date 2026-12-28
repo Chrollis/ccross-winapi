@@ -318,7 +318,9 @@ void cw_render_draw_cross(CW_Surface* surface, const CW_Cross* cross) {
     int cc_y = surface->h / 2 + cross->cross_y;
 
     if (cross->image.pixels != NULL) {
-        cw_render_draw_image(surface, &cross->image, cross->image_x, cross->image_y);
+        const int image_x = surface->w / 2 + cross->image_x - cross->image.w / 2;
+        const int image_y = surface->h / 2 + cross->image_y - cross->image.h / 2;
+        cw_render_draw_image(surface, &cross->image, image_x, image_y);
     }
 
     if (cross->inner_ring.enabled) {

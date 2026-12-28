@@ -8,6 +8,8 @@
  * pixels borrows memory owned by curr and must not be freed.
  * overlay_ctor expects a zero-initialized CW_Overlay.
  * On failure it leaves the CW_Overlay zeroed and preserves GetLastError().
+ * overlay_resize replaces curr and pixels only when dimensions change;
+ * on failure the previous buffer remains valid.
  * overlay_dtor is safe repeatedly, including on a zeroed CW_Overlay.
  */
 typedef struct CW_Overlay {
@@ -20,5 +22,6 @@ typedef struct CW_Overlay {
 } CW_Overlay;
 
 bool overlay_ctor(CW_Overlay* overlay, HINSTANCE hInstance, int x, int y, int w, int h);
+bool overlay_resize(CW_Overlay* overlay, int w, int h);
 bool overlay_present(CW_Overlay* overlay);
 void overlay_dtor(CW_Overlay* overlay);

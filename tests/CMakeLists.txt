@@ -54,3 +54,16 @@ target_link_libraries(test_target PRIVATE
 )
 ccross_enable_warnings(test_target)
 add_test(NAME test_target COMMAND test_target)
+
+add_executable(test_overlay
+    test_overlay.c
+    "${CMAKE_SOURCE_DIR}/src/app/overlay.c"
+)
+target_include_directories(test_overlay PRIVATE "${CMAKE_SOURCE_DIR}/src/app")
+target_link_libraries(test_overlay PRIVATE
+    ccross_core
+    gdi32
+    user32
+)
+ccross_enable_warnings(test_overlay)
+add_test(NAME test_overlay COMMAND test_overlay)

@@ -66,7 +66,7 @@ void cw_render_draw_image(CW_Surface* surface, const CW_Image* img, int x, int y
 
 /*
  * cross_x and cross_y offset the crosshair from the surface center.
- * image_x and image_y are absolute surface coordinates.
+ * image_x and image_y offset the image center from the surface center.
  */
 typedef struct CW_Cross {
     CW_Ring inner_ring;
