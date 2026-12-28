@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { ref } from "vue";
 
-import iconUrl from "../assets/icon.png";
 import type { CrosshairState, PresetName } from "../crosshair";
 import RangeNumber from "./RangeNumber.vue";
 
@@ -15,6 +14,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   "update:preset": [value: PresetName];
+  browse: [];
 }>();
 
 const model = props.state;
@@ -391,7 +391,12 @@ function onPresetChange(event: Event) {
             <div class="setting-control">
               <div class="path-control">
                 <input v-model="model.image.path" type="text" spellcheck="false" />
-                <button class="browse-button" type="button" aria-label="Browse image">
+                <button
+                  class="browse-button"
+                  type="button"
+                  aria-label="Browse image"
+                  @click="emit('browse')"
+                >
                   <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5">
                     <path d="M2.5 6.5h5l1.5 2h8.5v7.5a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1z"></path>
                     <path d="M2.5 6.5V4.5a1 1 0 0 1 1-1h4l1.5 2h7.5a1 1 0 0 1 1 1v2"></path>
@@ -403,16 +408,36 @@ function onPresetChange(event: Event) {
           <div class="setting-row">
             <div class="setting-copy">
               <span class="label">File</span>
-              <small>{{ model.image.path ? "64 × 64 px, PNG" : "No image selected" }}</small>
+              <small>
+                {{
+                  model.image.path
+                    ? model.image.width > 0
+                      ? `${model.image.width} × ${model.image.height} px`
+                      : "Image could not be loaded"
+                    : "No image selected"
+                }}
+              </small>
             </div>
             <div class="setting-control">
               <div class="image-info" :style="{ opacity: model.image.path ? 1 : 0.45 }">
                 <span class="image-thumb">
-                  <img v-if="model.image.path" :src="iconUrl" alt="" />
+                  <img v-if="model.image.dataUrl" :src="model.image.dataUrl" alt="" />
                 </span>
                 <span class="image-info-copy">
-                  <strong>{{ model.image.path ? model.image.path.split("\\").pop() : "No image" }}</strong>
-                  <small>64 × 64 pixels</small>
+                  <strong>
+                    {{
+                      model.image.path
+                        ? model.image.path.split(/[\\/]/).pop()
+                        : "No image"
+                    }}
+                  </strong>
+                  <small>
+                    {{
+                      model.image.width > 0
+                        ? `${model.image.width} × ${model.image.height} pixels`
+                        : "No image loaded"
+                    }}
+                  </small>
                 </span>
               </div>
             </div>

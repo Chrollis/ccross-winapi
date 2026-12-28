@@ -1,19 +1,20 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 
-import iconUrl from "../assets/icon.png";
 import type { CrosshairState } from "../crosshair";
-import { targetWindows, type TargetWindow } from "../targets";
+import type { TargetWindow } from "../targets";
 
 type ViewPreset = "fit" | "actual" | "custom";
 
 const props = defineProps<{
   state: CrosshairState;
   target: TargetWindow;
+  targets: TargetWindow[];
 }>();
 
 const emit = defineEmits<{
   "update:target": [value: TargetWindow];
+  refresh: [];
 }>();
 
 const previewSurface = ref<HTMLDivElement | null>(null);
@@ -39,9 +40,9 @@ let refreshTimer: number | undefined;
 
 const filteredTargets = computed(() => {
   const query = search.value.trim().toLowerCase();
-  if (!query) return targetWindows;
-  return targetWindows.filter((item) =>
-    `${item.title} ${item.process}`.toLowerCase().includes(query),
+  if (!query) return props.targets;
+  return props.targets.filter((item) =>
+    `${item.title} ${item.process} ${item.pid}`.toLowerCase().includes(query),
   );
 });
 
@@ -149,6 +150,7 @@ function chooseTarget(target: TargetWindow) {
 }
 
 function refreshTargets() {
+  emit("refresh");
   refreshSpinning.value = false;
   window.clearTimeout(refreshTimer);
   nextTick(() => {
@@ -170,10 +172,18 @@ const viewBox = computed(
 const crossX = computed(() => props.target.width / 2 + props.state.offsetX);
 const crossY = computed(() => props.target.height / 2 + props.state.offsetY);
 const imageVisible = computed(
-  () => props.state.crossEnabled && props.state.image.path.trim().length > 0,
+  () =>
+    props.state.crossEnabled &&
+    props.state.image.dataUrl.length > 0 &&
+    props.state.image.width > 0 &&
+    props.state.image.height > 0,
 );
-const imageX = computed(() => props.target.width / 2 + props.state.image.x - 32);
-const imageY = computed(() => props.target.height / 2 + props.state.image.y - 32);
+const imageX = computed(
+  () => props.target.width / 2 + props.state.image.x - props.state.image.width / 2,
+);
+const imageY = computed(
+  () => props.target.height / 2 + props.state.image.y - props.state.image.height / 2,
+);
 const armsTransform = computed(
   () => `rotate(${-props.state.angle} ${crossX.value} ${crossY.value})`,
 );
@@ -262,11 +272,11 @@ onBeforeUnmount(() => {
       <svg ref="previewSvg" :viewBox="viewBox" aria-label="Overlay preview">
         <image
           v-if="imageVisible"
-          :href="iconUrl"
+          :href="state.image.dataUrl"
           :x="imageX"
           :y="imageY"
-          width="64"
-          height="64"
+          :width="state.image.width"
+          :height="state.image.height"
         ></image>
         <g
           v-if="state.crossEnabled && state.arms.enabled"
@@ -394,9 +404,9 @@ onBeforeUnmount(() => {
         <div class="target-list">
           <button
             v-for="candidate in filteredTargets"
-            :key="candidate.title"
+            :key="candidate.id"
             class="target-option"
-            :class="{ active: candidate.title === target.title }"
+            :class="{ active: candidate.id === target.id }"
             type="button"
             @click="chooseTarget(candidate)"
           >
@@ -405,7 +415,10 @@ onBeforeUnmount(() => {
             </span>
             <span class="option-copy">
               <strong>{{ candidate.title }}</strong>
-              <small>{{ candidate.process }}</small>
+              <small>
+                {{ candidate.process
+                }}{{ candidate.pid ? ` · PID ${candidate.pid}` : "" }}
+              </small>
             </span>
           </button>
         </div>
@@ -415,7 +428,9 @@ onBeforeUnmount(() => {
     <div class="sidebar-details">
       <div class="detail-row">
         <span>Tracking</span>
-        <strong class="foreground-state">{{ state.crossEnabled ? "Foreground" : "Paused" }}</strong>
+            <strong class="foreground-state">
+              {{ state.crossEnabled && target.id ? "Foreground" : "Paused" }}
+            </strong>
       </div>
       <div class="detail-row">
         <span>Target client</span>
