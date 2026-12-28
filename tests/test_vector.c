@@ -102,6 +102,30 @@ static int test_growth_and_stack_operations(void) {
     return 0;
 }
 
+static int test_clear_preserves_capacity(void) {
+    IntVector vector = int_vector_ctor();
+    for (int i = 0; i < 4; ++i) {
+        CHECK(int_vector_push_back(&vector, &i) == CW_OK);
+    }
+    const size_t capacity = vector.capacity;
+    int* const data = vector.data;
+
+    int_vector_clear(&vector);
+    CHECK(vector.size == 0);
+    CHECK(vector.capacity == capacity);
+    CHECK(vector.data == data);
+
+    const int replacement = 42;
+    CHECK(int_vector_push_back(&vector, &replacement) == CW_OK);
+    CHECK(vector.size == 1);
+    CHECK(vector.capacity == capacity);
+    CHECK(vector.data == data);
+    CHECK(*int_vector_get(&vector, 0) == 42);
+
+    int_vector_dtor(&vector);
+    return 0;
+}
+
 static int test_alias_and_struct_elements(void) {
     {
         IntVector vector = int_vector_ctor();
@@ -138,6 +162,7 @@ static int test_alias_and_struct_elements(void) {
 int main(void) {
     if (test_empty_and_reserve() != 0) return 1;
     if (test_growth_and_stack_operations() != 0) return 1;
+    if (test_clear_preserves_capacity() != 0) return 1;
     if (test_alias_and_struct_elements() != 0) return 1;
     return 0;
 }

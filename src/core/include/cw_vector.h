@@ -24,7 +24,8 @@
     CW_Exception H##_at_const(const V* self, size_t pos, const T** out); \
     CW_Exception H##_push_back(V* self, const T* value);                 \
     void H##_pop_back(V* self);                                          \
-    bool H##_empty(const V* self);
+    bool H##_empty(const V* self);                                       \
+    void H##_clear(V* self);
 
 CW_Exception cw_vector_raw_reserve(void** data, size_t* capacity, size_t new_cap, size_t elem_size);
 CW_Exception cw_vector_raw_push_back(void** data, size_t* size, size_t* capacity, size_t elem_size, const void* value);
@@ -91,4 +92,8 @@ CW_Exception cw_vector_raw_push_back(void** data, size_t* size, size_t* capacity
     bool H##_empty(const V* self) {                                                                     \
         CW_DEBUG(self != NULL);                                                                         \
         return self->size == 0;                                                                         \
+    }                                                                                                   \
+    void H##_clear(V* self) {                                                                           \
+        CW_DEBUG(self != NULL);                                                                         \
+        self->size = 0;                                                                                 \
     }
