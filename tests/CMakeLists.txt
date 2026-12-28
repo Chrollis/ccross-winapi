@@ -39,9 +39,27 @@ add_executable(test_path
     "${CMAKE_SOURCE_DIR}/src/app/path.c"
 )
 target_include_directories(test_path PRIVATE "${CMAKE_SOURCE_DIR}/src/app")
-target_link_libraries(test_path PRIVATE ccross_core)
+target_link_libraries(test_path PRIVATE
+    ccross_core
+    ole32
+    shell32
+    uuid
+)
 ccross_enable_warnings(test_path)
 add_test(NAME test_path COMMAND test_path)
+
+add_executable(test_window_list
+    test_window_list.c
+    "${CMAKE_SOURCE_DIR}/src/app/window_list.c"
+)
+target_include_directories(test_window_list PRIVATE "${CMAKE_SOURCE_DIR}/src/app")
+target_link_libraries(test_window_list PRIVATE
+    ccross_core
+    dwmapi
+    user32
+)
+ccross_enable_warnings(test_window_list)
+add_test(NAME test_window_list COMMAND test_window_list)
 
 add_executable(test_target
     test_target.c

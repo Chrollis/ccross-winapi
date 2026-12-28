@@ -27,6 +27,14 @@ int main(void) {
     CHECK(cw_path_join(L"C:\\base", L"D:\\absolute.png", joined));
     CHECK(wcscmp(joined, L"D:\\absolute.png") == 0);
 
+    wchar_t parent[MAX_PATH];
+    CHECK(cw_path_parent(L"C:\\base\\child\\file.png", parent));
+    CHECK(wcscmp(parent, L"C:\\base\\child") == 0);
+
+    wchar_t config_file[MAX_PATH];
+    CHECK(cw_path_config_file(config_file));
+    CHECK(wcsstr(config_file, L"Chrollis\\CCross\\ccross.ini") != NULL);
+
     wchar_t too_long[MAX_PATH];
     for (int i = 0; i < MAX_PATH - 1; ++i) too_long[i] = L'a';
     too_long[MAX_PATH - 1] = L'\0';

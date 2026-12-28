@@ -1,14 +1,19 @@
 #include "app.h"
 
 #include <objbase.h>
+#include <shellapi.h>
 
+#include "bridge.h"
 #include "cw_exception.h"
 #include "cw_render.h"
 #include "image.h"
 #include "path.h"
+#include "webview_host.h"
 
 static LPCWSTR kMainWndClass = L"CCrossMainWnd";
-static const char kUiUrl[] = "http://127.0.0.1:5173/";
+static const char kUiDevUrl[] = "http://127.0.0.1:5173/";
+static const char kUiHostedUrl[] = "https://ccross.local/index.html";
+static const wchar_t kUiHostName[] = L"ccross.local";
 static int kInitialOverlaySize = 128;
 
 enum {
@@ -61,6 +66,20 @@ static void app_resize_webview(CW_App* app) {
     RECT client;
     if (widget == NULL || !GetClientRect(app->main_wnd, &client)) return;
     MoveWindow(widget, 0, 0, client.right - client.left, client.bottom - client.top, TRUE);
+}
+
+static bool app_load_ui(CW_App* app) {
+    wchar_t ui_dir[MAX_PATH];
+    wchar_t index_path[MAX_PATH];
+    if (cw_path_join(app->executable_dir, L"ui", ui_dir) &&
+        cw_path_join(ui_dir, L"index.html", index_path) &&
+        GetFileAttributesW(index_path) != INVALID_FILE_ATTRIBUTES) {
+        if (!cw_webview_host_folder(app->webview, kUiHostName, ui_dir)) {
+            return false;
+        }
+        return !WEBVIEW_FAILED(webview_navigate(app->webview, kUiHostedUrl));
+    }
+    return !WEBVIEW_FAILED(webview_navigate(app->webview, kUiDevUrl));
 }
 
 static void app_hide_overlay(CW_App* app) {
@@ -191,11 +210,13 @@ bool cw_app_init(CW_App* app, HINSTANCE hInstance) {
     app->com_is_init = true;
 
     LPCWSTR operation = L"cw_path_executable_dir";
-    wchar_t executable_dir[MAX_PATH];
-    if (!cw_path_executable_dir(executable_dir)) goto fail;
+    if (!cw_path_executable_dir(app->executable_dir)) goto fail;
 
-    operation = L"cw_path_join";
-    if (!cw_path_join(executable_dir, L"ccross.ini", app->config_path)) goto fail;
+    operation = L"cw_path_config_file";
+    if (!cw_path_config_file(app->config_path)) goto fail;
+
+    operation = L"cw_path_parent";
+    if (!cw_path_parent(app->config_path, app->config_dir)) goto fail;
 
     operation = L"cw_config_load";
     if (!cw_config_load(app->config_path, &app->config)) goto fail;
@@ -203,7 +224,7 @@ bool cw_app_init(CW_App* app, HINSTANCE hInstance) {
     operation = L"cw_config_save";
     if (!cw_config_save(app->config_path, &app->config)) goto fail;
 
-    app_load_configured_image(app, executable_dir);
+    app_load_configured_image(app, app->executable_dir);
 
     WNDCLASSW window_class = {
         .lpfnWndProc = app_main_wnd_proc,
@@ -248,12 +269,6 @@ bool cw_app_init(CW_App* app, HINSTANCE hInstance) {
     }
     app_resize_webview(app);
 
-    operation = L"webview_navigate";
-    if (WEBVIEW_FAILED(webview_navigate(app->webview, kUiUrl))) {
-        SetLastError(ERROR_GEN_FAILURE);
-        goto fail;
-    }
-
     const int overlay_x = (GetSystemMetrics(SM_CXSCREEN) - kInitialOverlaySize) / 2;
     const int overlay_y = (GetSystemMetrics(SM_CYSCREEN) - kInitialOverlaySize) / 2;
 
@@ -270,7 +285,17 @@ bool cw_app_init(CW_App* app, HINSTANCE hInstance) {
     operation = L"cw_target_ctor";
     SetLastError(0);
     if (!cw_target_ctor(
-            &app->target, app->main_wnd, kMsgUpdateOverlay, app->main_wnd)) {
+            &app->target, app->main_wnd, kMsgUpdateOverlay, NULL)) {
+        goto fail;
+    }
+
+    operation = L"cw_bridge_init";
+    SetLastError(0);
+    if (!cw_bridge_init(app)) goto fail;
+
+    operation = L"ui_load";
+    if (!app_load_ui(app)) {
+        SetLastError(ERROR_GEN_FAILURE);
         goto fail;
     }
 
@@ -336,7 +361,8 @@ bool cw_app_set_target(CW_App* app, HWND target_wnd) {
             return false;
         }
         target_wnd = GetAncestor(target_wnd, GA_ROOT);
-        if (target_wnd == NULL || target_wnd == app->overlay.window) {
+        if (target_wnd == NULL || target_wnd == app->overlay.window ||
+            target_wnd == app->main_wnd) {
             SetLastError(ERROR_INVALID_WINDOW_HANDLE);
             return false;
         }
@@ -344,5 +370,37 @@ bool cw_app_set_target(CW_App* app, HWND target_wnd) {
 
     if (!cw_target_set(&app->target, target_wnd)) return false;
     app_update_overlay(app);
+    return true;
+}
+
+bool cw_app_apply_config(CW_App* app, const CW_Config* config) {
+    if (app == NULL || config == NULL) {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return false;
+    }
+
+    CW_Config next = *config;
+    next.crosshair.image = (CW_Image){0};
+    if (!cw_config_save(app->config_path, &next)) return false;
+
+    cw_image_dtor(&app->config.crosshair.image);
+    app->config = next;
+    app_load_configured_image(app, app->executable_dir);
+    app_render_crosshair(app);
+    app_update_overlay(app);
+    return true;
+}
+
+bool cw_app_open_config_folder(const CW_App* app) {
+    if (app == NULL || app->config_dir[0] == L'\0') {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return false;
+    }
+    const HINSTANCE result =
+        ShellExecuteW(NULL, L"open", app->config_dir, NULL, NULL, SW_SHOWNORMAL);
+    if ((INT_PTR)result <= 32) {
+        SetLastError((DWORD)(INT_PTR)result);
+        return false;
+    }
     return true;
 }

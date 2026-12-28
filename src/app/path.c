@@ -1,5 +1,6 @@
 #include "path.h"
 
+#include <shlobj.h>
 #include <string.h>
 #include <wchar.h>
 
@@ -63,5 +64,72 @@ bool cw_path_join(const wchar_t* base, const wchar_t* path, wchar_t out[MAX_PATH
     size_t offset = base_length;
     if (needs_separator) out[offset++] = L'\\';
     memcpy(out + offset, path, (path_length + 1) * sizeof(wchar_t));
+    return true;
+}
+
+bool cw_path_parent(const wchar_t* path, wchar_t out[MAX_PATH]) {
+    if (path == NULL) {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return false;
+    }
+
+    const size_t length = wcslen(path);
+    size_t parent_length = length;
+    while (parent_length > 0 && path[parent_length - 1] != L'\\' &&
+           path[parent_length - 1] != L'/') {
+        --parent_length;
+    }
+    if (parent_length == 0) {
+        SetLastError(ERROR_BAD_PATHNAME);
+        return false;
+    }
+    if (parent_length > 1) --parent_length;
+    if (parent_length >= MAX_PATH) {
+        SetLastError(ERROR_FILENAME_EXCED_RANGE);
+        return false;
+    }
+
+    memcpy(out, path, parent_length * sizeof(wchar_t));
+    out[parent_length] = L'\0';
+    return true;
+}
+
+static bool path_create_directory(const wchar_t* path) {
+    if (CreateDirectoryW(path, NULL)) return true;
+    const DWORD error = GetLastError();
+    if (error == ERROR_ALREADY_EXISTS) return true;
+    SetLastError(error);
+    return false;
+}
+
+bool cw_path_config_file(wchar_t out[MAX_PATH]) {
+    PWSTR appdata = NULL;
+    const HRESULT result =
+        SHGetKnownFolderPath(&FOLDERID_RoamingAppData, KF_FLAG_CREATE, NULL, &appdata);
+    if (FAILED(result)) {
+        SetLastError(HRESULT_CODE(result));
+        return false;
+    }
+
+    wchar_t vendor_dir[MAX_PATH];
+    if (!cw_path_join(appdata, L"Chrollis", vendor_dir) ||
+        !path_create_directory(vendor_dir)) {
+        const DWORD error = GetLastError();
+        CoTaskMemFree(appdata);
+        SetLastError(error);
+        return false;
+    }
+
+    wchar_t config_dir[MAX_PATH];
+    if (!cw_path_join(vendor_dir, L"CCross", config_dir) ||
+        !path_create_directory(config_dir) ||
+        !cw_path_join(config_dir, L"ccross.ini", out)) {
+        const DWORD error = GetLastError();
+        CoTaskMemFree(appdata);
+        SetLastError(error);
+        return false;
+    }
+
+    CoTaskMemFree(appdata);
     return true;
 }

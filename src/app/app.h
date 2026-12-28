@@ -13,6 +13,8 @@ typedef struct CW_App {
     CW_Overlay overlay;        // owned
     CW_Config config;          // owns crosshair.image.pixels
     CW_Target target;          // owns hooks, borrows target.window
+    wchar_t executable_dir[MAX_PATH];
+    wchar_t config_dir[MAX_PATH];
     wchar_t config_path[MAX_PATH];
     bool com_is_init;
 } CW_App;
@@ -21,3 +23,5 @@ bool cw_app_init(CW_App* app, HINSTANCE hInstance);
 int cw_app_run(CW_App* app, int nShowCmd);
 void cw_app_dtor(CW_App* app);
 bool cw_app_set_target(CW_App* app, HWND target_wnd);
+bool cw_app_apply_config(CW_App* app, const CW_Config* config);
+bool cw_app_open_config_folder(const CW_App* app);

@@ -1,4 +1,5 @@
 set(APP_SOURCES
+    bridge.c
     main.c
     app.c
     config.c
@@ -6,6 +7,8 @@ set(APP_SOURCES
     overlay.c
     path.c
     target.c
+    webview_host.cc
+    window_list.c
 )
 
 set(APP_RESOURCE "${CMAKE_CURRENT_BINARY_DIR}/ccross.rc")
@@ -19,6 +22,7 @@ target_link_libraries(ccross_winapi PRIVATE
     ccross_core
     webview::core_static
     comdlg32
+    dwmapi
     gdi32
     ole32
     shell32
@@ -52,3 +56,16 @@ target_compile_definitions(ccross_winapi PRIVATE
 )
 
 ccross_enable_warnings(ccross_winapi)
+
+find_program(CCROSS_NPM NAMES npm.cmd npm REQUIRED)
+add_custom_target(ccross_ui ALL
+    COMMAND "${CCROSS_NPM}" run build
+    COMMAND "${CMAKE_COMMAND}" -E rm -rf "$<TARGET_FILE_DIR:ccross_winapi>/ui"
+    COMMAND "${CMAKE_COMMAND}" -E copy_directory
+        "${CMAKE_SOURCE_DIR}/ui/dist"
+        "$<TARGET_FILE_DIR:ccross_winapi>/ui"
+    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+    COMMENT "Building Vue interface"
+    VERBATIM
+)
+add_dependencies(ccross_winapi ccross_ui)
