@@ -1,0 +1,14 @@
+{
+  "name": "ccross-winapi",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": [
+    "ui"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace @ccross/ui",
+    "build": "npm run build --workspace @ccross/ui",
+    "preview": "npm run preview --workspace @ccross/ui",
+    "typecheck": "npm run typecheck --workspace @ccross/ui"
+  }
+}

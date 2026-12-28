@@ -3,6 +3,10 @@
 
 # Build
 build/
+node_modules/
+ui/dist/
+ui/.vite/
+*.tsbuildinfo
 
 # Editor
 .vscode/
