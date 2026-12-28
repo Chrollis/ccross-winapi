@@ -3,13 +3,12 @@
 #include <objbase.h>
 #include <stdio.h>
 
-#define CHECK(condition)                                                       \
-    do {                                                                       \
-        if (!(condition)) {                                                    \
-            fprintf(stderr, "check failed at %s:%d: %s\n", __FILE__, __LINE__, \
-                #condition);                                                   \
-            return 1;                                                          \
-        }                                                                      \
+#define CHECK(condition)                                                                    \
+    do {                                                                                    \
+        if (!(condition)) {                                                                 \
+            fprintf(stderr, "check failed at %s:%d: %s\n", __FILE__, __LINE__, #condition); \
+            return 1;                                                                       \
+        }                                                                                   \
     } while (0)
 
 int main(void) {
@@ -24,7 +23,7 @@ int main(void) {
     CHECK(image.pixels[0] == 0);
     CHECK((image.pixels[32 * image.w + 32] >> 24) != 0);
 
-    cw_image_destroy(&image);
+    cw_image_dtor(&image);
     CHECK(image.pixels == NULL && image.w == 0 && image.h == 0);
     CoUninitialize();
     return 0;

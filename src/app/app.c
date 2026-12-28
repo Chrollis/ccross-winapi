@@ -1,0 +1,289 @@
+#include "app.h"
+
+#include <objbase.h>
+
+#include "cw_exception.h"
+#include "cw_render.h"
+#include "image.h"
+#include "path.h"
+
+static LPCWSTR kMainWndClass = L"CCrossMainWnd";
+static int kOverlaySize = 128;
+
+enum {
+    kMsgUpdateOverlay = WM_APP + 1,
+};
+
+static void app_show_win32_error(const wchar_t* operation, DWORD error) {
+    LPWSTR message = NULL;
+    const DWORD flags =
+        FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS;
+    FormatMessageW(
+        flags, NULL, error, MAKELANGID(LANG_NEUTRAL, SUBLANG_DEFAULT),
+        (LPWSTR)&message, 0, NULL);
+    MessageBoxW(
+        NULL, message != NULL ? message : L"Unknown Win32 error.", operation,
+        MB_OK | MB_ICONERROR);
+    LocalFree(message);
+}
+
+static void app_load_configured_image(CW_App* app, const wchar_t* executable_dir) {
+    CW_Image image = {0};
+    if (app->config.image_path[0] != L'\0') {
+        wchar_t image_path[MAX_PATH];
+        if (cw_path_join(executable_dir, app->config.image_path, image_path)) {
+            cw_image_load_wic(image_path, &image);
+        }
+    }
+
+    cw_image_dtor(&app->config.crosshair.image);
+    app->config.crosshair.image = image;
+}
+
+static void app_render_crosshair(CW_App* app) {
+    CW_Surface surface = {
+        .pixels = app->overlay.pixels,
+        .w = app->overlay.w,
+        .h = app->overlay.h,
+    };
+
+    cw_render_clear(&surface);
+    if (app->config.cross_enabled) {
+        cw_render_draw_cross(&surface, &app->config.crosshair);
+    }
+}
+
+static void app_hide_overlay(CW_App* app) {
+    if (app == NULL || app->overlay.window == NULL) return;
+    if (!SetWindowPos(
+            app->overlay.window, HWND_NOTOPMOST, 0, 0, 0, 0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_HIDEWINDOW)) {
+        ShowWindow(app->overlay.window, SW_HIDE);
+    }
+}
+
+static bool app_set_overlay_z_order(CW_App* app, bool target_is_foreground) {
+    HWND overlay = app->overlay.window;
+    HWND target = app->target.window;
+    const UINT flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+
+    const bool target_is_topmost =
+        (GetWindowLongPtrW(target, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
+    if (target_is_foreground || target_is_topmost) {
+        return SetWindowPos(overlay, HWND_TOPMOST, 0, 0, 0, 0, flags) != FALSE;
+    }
+
+    if (!SetWindowPos(overlay, HWND_NOTOPMOST, 0, 0, 0, 0, flags)) {
+        return false;
+    }
+
+    HWND above = GetWindow(target, GW_HWNDPREV);
+    if (above == NULL || above == overlay) return true;
+    if ((GetWindowLongPtrW(above, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0) return true;
+    return SetWindowPos(overlay, above, 0, 0, 0, 0, flags) != FALSE;
+}
+
+static void app_update_overlay(CW_App* app) {
+    if (app == NULL || app->overlay.window == NULL) return;
+
+    if (app->target.window != NULL && !IsWindow(app->target.window)) {
+        cw_target_clear(&app->target);
+    }
+    if (app->target.window == NULL) {
+        cw_target_clear(&app->target);
+        app_hide_overlay(app);
+        return;
+    }
+
+    if (!app->config.cross_enabled || !IsWindowVisible(app->target.window) ||
+        IsIconic(app->target.window)) {
+        app_hide_overlay(app);
+        return;
+    }
+
+    RECT client;
+    POINT origin = {0, 0};
+    if (!GetClientRect(app->target.window, &client) ||
+        !ClientToScreen(app->target.window, &origin)) {
+        app_hide_overlay(app);
+        return;
+    }
+    if (client.right <= client.left || client.bottom <= client.top) {
+        app_hide_overlay(app);
+        return;
+    }
+
+    app->overlay.x = origin.x + (client.right - client.left - app->overlay.w) / 2;
+    app->overlay.y = origin.y + (client.bottom - client.top - app->overlay.h) / 2;
+
+    if (!overlay_present(&app->overlay)) {
+        app_hide_overlay(app);
+        return;
+    }
+    if (!app_set_overlay_z_order(app, cw_target_is_foreground(&app->target))) {
+        app_hide_overlay(app);
+    }
+}
+
+static LRESULT CALLBACK app_main_wnd_proc(
+    HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    CW_App* app = (CW_App*)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
+
+    switch (msg) {
+        case WM_NCCREATE: {
+            const CREATESTRUCTW* create = (const CREATESTRUCTW*)lParam;
+            app = (CW_App*)create->lpCreateParams;
+            SetWindowLongPtrW(hwnd, GWLP_USERDATA, (LONG_PTR)app);
+            return DefWindowProcW(hwnd, msg, wParam, lParam);
+        }
+        case kMsgUpdateOverlay:
+            if (app != NULL) app_update_overlay(app);
+            return 0;
+        case WM_DESTROY:
+            if (app != NULL) app->main_wnd = NULL;
+            PostQuitMessage(0);
+            return 0;
+        default:
+            return DefWindowProcW(hwnd, msg, wParam, lParam);
+    }
+}
+
+bool cw_app_init(CW_App* app, HINSTANCE hInstance) {
+    CW_DEBUG(app != NULL);
+    app->instance = hInstance;
+
+    const HRESULT com_result =
+        CoInitializeEx(NULL, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+    if (FAILED(com_result)) {
+        app_show_win32_error(L"CoInitializeEx", (DWORD)com_result);
+        return false;
+    }
+    app->com_is_init = true;
+
+    LPCWSTR operation = L"cw_path_executable_dir";
+    wchar_t executable_dir[MAX_PATH];
+    if (!cw_path_executable_dir(executable_dir)) goto fail;
+
+    operation = L"cw_path_join";
+    if (!cw_path_join(executable_dir, L"ccross.ini", app->config_path)) goto fail;
+
+    operation = L"cw_config_load";
+    if (!cw_config_load(app->config_path, &app->config)) goto fail;
+
+    operation = L"cw_config_save";
+    if (!cw_config_save(app->config_path, &app->config)) goto fail;
+
+    app_load_configured_image(app, executable_dir);
+
+    WNDCLASSW window_class = {
+        .lpfnWndProc = app_main_wnd_proc,
+        .hInstance = hInstance,
+        .lpszClassName = kMainWndClass,
+        .hCursor = LoadCursorW(NULL, IDC_ARROW),
+        .hIcon = LoadIconW(hInstance, MAKEINTRESOURCEW(101)),
+        .hbrBackground = GetSysColorBrush(COLOR_WINDOW),
+    };
+
+    operation = L"RegisterClassW";
+    SetLastError(0);
+    if (RegisterClassW(&window_class) == 0 &&
+        GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
+        goto fail;
+    }
+
+    operation = L"CreateWindowExW";
+    SetLastError(0);
+    app->main_wnd = CreateWindowExW(
+        0, kMainWndClass, L"CCross", WS_OVERLAPPEDWINDOW,
+        CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT,
+        NULL, NULL, hInstance, app);
+    if (app->main_wnd == NULL) goto fail;
+
+    const int overlay_x = (GetSystemMetrics(SM_CXSCREEN) - kOverlaySize) / 2;
+    const int overlay_y = (GetSystemMetrics(SM_CYSCREEN) - kOverlaySize) / 2;
+
+    operation = L"overlay_ctor";
+    SetLastError(0);
+    if (!overlay_ctor(
+            &app->overlay, hInstance, overlay_x, overlay_y,
+            kOverlaySize, kOverlaySize)) {
+        goto fail;
+    }
+
+    app_render_crosshair(app);
+
+    operation = L"cw_target_ctor";
+    SetLastError(0);
+    if (!cw_target_ctor(
+            &app->target, app->main_wnd, kMsgUpdateOverlay, app->main_wnd)) {
+        goto fail;
+    }
+
+    return true;
+
+fail: {
+    const DWORD error = GetLastError();
+    app_show_win32_error(operation, error);
+    cw_app_dtor(app);
+    SetLastError(error);
+    return false;
+}
+}
+
+int cw_app_run(CW_App* app, int nShowCmd) {
+    CW_DEBUG(app != NULL);
+    if (app == NULL || app->main_wnd == NULL) return 1;
+
+    ShowWindow(app->main_wnd, nShowCmd);
+    UpdateWindow(app->main_wnd);
+    PostMessageW(app->main_wnd, kMsgUpdateOverlay, 0, 0);
+
+    MSG msg;
+    BOOL result;
+    while ((result = GetMessageW(&msg, NULL, 0, 0)) > 0) {
+        TranslateMessage(&msg);
+        DispatchMessageW(&msg);
+    }
+    return result == -1 ? 1 : (int)msg.wParam;
+}
+
+void cw_app_dtor(CW_App* app) {
+    if (app == NULL) return;
+
+    cw_target_dtor(&app->target);
+    overlay_dtor(&app->overlay);
+
+    if (app->main_wnd != NULL && IsWindow(app->main_wnd)) {
+        DestroyWindow(app->main_wnd);
+    }
+    app->main_wnd = NULL;
+
+    cw_image_dtor(&app->config.crosshair.image);
+
+    if (app->com_is_init) {
+        CoUninitialize();
+        app->com_is_init = false;
+    }
+
+    *app = (CW_App){0};
+}
+
+bool cw_app_set_target(CW_App* app, HWND target_wnd) {
+    CW_DEBUG(app != NULL);
+
+    if (target_wnd != NULL) {
+        if (!IsWindow(target_wnd)) {
+            SetLastError(ERROR_INVALID_WINDOW_HANDLE);
+            return false;
+        }
+        target_wnd = GetAncestor(target_wnd, GA_ROOT);
+        if (target_wnd == NULL || target_wnd == app->overlay.window) {
+            SetLastError(ERROR_INVALID_WINDOW_HANDLE);
+            return false;
+        }
+    }
+
+    if (!cw_target_set(&app->target, target_wnd)) return false;
+    app_update_overlay(app);
+    return true;
+}

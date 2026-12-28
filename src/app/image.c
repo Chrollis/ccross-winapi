@@ -66,7 +66,7 @@ cleanup:
     return result;
 }
 
-void cw_image_destroy(CW_Image* img) {
+void cw_image_dtor(CW_Image* img) {
     if (img == NULL) return;
     free(img->pixels);
     *img = (CW_Image){0};

@@ -1,0 +1,21 @@
+#pragma once
+#define WIN32_LEAN_AND_MEAN
+#include <Windows.h>
+#include "config.h"
+#include "overlay.h"
+#include "target.h"
+
+typedef struct CW_App {
+    HINSTANCE instance;
+    HWND main_wnd;             // owned
+    CW_Overlay overlay;        // owned
+    CW_Config config;          // owns crosshair.image.pixels
+    CW_Target target;          // owns hooks, borrows target.window
+    wchar_t config_path[MAX_PATH];
+    bool com_is_init;
+} CW_App;
+
+bool cw_app_init(CW_App* app, HINSTANCE hInstance);
+int cw_app_run(CW_App* app, int nShowCmd);
+void cw_app_dtor(CW_App* app);
+bool cw_app_set_target(CW_App* app, HWND target_wnd);

@@ -11,4 +11,4 @@
  * *out before calling this function.
  */
 bool cw_image_load_wic(LPCWSTR path, CW_Image* out);
-void cw_image_destroy(CW_Image* img);
+void cw_image_dtor(CW_Image* img);
