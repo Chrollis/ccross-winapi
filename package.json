@@ -9,6 +9,7 @@
     "dev": "npm run dev --workspace @ccross/ui",
     "build": "npm run build --workspace @ccross/ui",
     "preview": "npm run preview --workspace @ccross/ui",
-    "typecheck": "npm run typecheck --workspace @ccross/ui"
+    "typecheck": "npm run typecheck --workspace @ccross/ui",
+    "package:msi": "powershell -NoProfile -ExecutionPolicy Bypass -File packaging/build-msi.ps1"
   }
 }

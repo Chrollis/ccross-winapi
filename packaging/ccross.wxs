@@ -1,0 +1,51 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package
+      Name="CCross"
+      Manufacturer="Chrollis"
+      Version="$(var.ProductVersion)"
+      UpgradeCode="{B16F0D43-6D1A-4E6C-9F62-6A5A0A4FD5E1}"
+      Scope="perMachine">
+    <MajorUpgrade
+        AllowSameVersionUpgrades="yes"
+        DowngradeErrorMessage="A newer version of CCross is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <Icon Id="AppIcon" SourceFile="$(var.IconFile)" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="CCross">
+        <Component Id="MainExecutable" Guid="{7C7D48C1-DCF7-4BA7-970E-4606C62D4A90}">
+          <File Id="CCrossExe" Source="$(var.AppDir)\ccross_winapi.exe" KeyPath="yes">
+            <Shortcut
+                Id="StartMenuShortcut"
+                Directory="ProgramMenuFolder"
+                Name="CCross"
+                Icon="AppIcon"
+                IconIndex="0"
+                WorkingDirectory="INSTALLFOLDER"
+                Advertise="no" />
+          </File>
+        </Component>
+
+        <Directory Id="UiFolder" Name="ui">
+          <Component Id="UiIndex" Guid="{E7861797-F982-4B9D-BC2B-FA6989FA450F}">
+            <File Id="UiIndexFile" Source="$(var.AppDir)\ui\index.html" KeyPath="yes" />
+          </Component>
+
+          <Directory Id="UiAssetsFolder" Name="assets">
+            <Component Id="UiAssets" Guid="{1365B586-A837-4CE6-B53C-605E40B7FC19}">
+              <File Id="UiAppJs" Source="$(var.AppDir)\ui\assets\app.js" KeyPath="yes" />
+              <File Id="UiCss" Source="$(var.AppDir)\ui\assets\index.css" />
+            </Component>
+          </Directory>
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+
+    <Feature Id="MainFeature" Title="CCross" Level="1">
+      <ComponentRef Id="MainExecutable" />
+      <ComponentRef Id="UiIndex" />
+      <ComponentRef Id="UiAssets" />
+    </Feature>
+  </Package>
+</Wix>
