@@ -171,18 +171,26 @@ const viewBox = computed(
 );
 const crossX = computed(() => props.target.width / 2 + props.state.offsetX);
 const crossY = computed(() => props.target.height / 2 + props.state.offsetY);
+const scaledImageWidth = computed(
+  () => (props.state.image.width * props.state.image.scaleX) / 100,
+);
+const scaledImageHeight = computed(
+  () => (props.state.image.height * props.state.image.scaleY) / 100,
+);
 const imageVisible = computed(
   () =>
     props.state.crossEnabled &&
     props.state.image.dataUrl.length > 0 &&
     props.state.image.width > 0 &&
-    props.state.image.height > 0,
+    props.state.image.height > 0 &&
+    scaledImageWidth.value > 0 &&
+    scaledImageHeight.value > 0,
 );
 const imageX = computed(
-  () => props.target.width / 2 + props.state.image.x - props.state.image.width / 2,
+  () => props.target.width / 2 + props.state.image.x - scaledImageWidth.value / 2,
 );
 const imageY = computed(
-  () => props.target.height / 2 + props.state.image.y - props.state.image.height / 2,
+  () => props.target.height / 2 + props.state.image.y - scaledImageHeight.value / 2,
 );
 const armsTransform = computed(
   () => `rotate(${-props.state.angle} ${crossX.value} ${crossY.value})`,
@@ -275,8 +283,8 @@ onBeforeUnmount(() => {
           :href="state.image.dataUrl"
           :x="imageX"
           :y="imageY"
-          :width="state.image.width"
-          :height="state.image.height"
+          :width="scaledImageWidth"
+          :height="scaledImageHeight"
         ></image>
         <g
           v-if="state.crossEnabled && state.arms.enabled"

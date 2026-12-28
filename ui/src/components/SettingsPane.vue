@@ -18,6 +18,7 @@ const emit = defineEmits<{
 }>();
 
 const model = props.state;
+const lockAspect = ref(true);
 const activeTab = ref<TabName>("crosshair");
 const tabs: { id: TabName; label: string }[] = [
   { id: "crosshair", label: "Crosshair" },
@@ -32,6 +33,17 @@ function formatColor(color: string) {
 
 function onPresetChange(event: Event) {
   emit("update:preset", (event.target as HTMLSelectElement).value as PresetName);
+}
+
+function updateImageScale(axis: "x" | "y", value: number) {
+  if (lockAspect.value) {
+    model.image.scaleX = value;
+    model.image.scaleY = value;
+  } else if (axis === "x") {
+    model.image.scaleX = value;
+  } else {
+    model.image.scaleY = value;
+  }
 }
 </script>
 
@@ -440,6 +452,52 @@ function onPresetChange(event: Event) {
                   </small>
                 </span>
               </div>
+            </div>
+          </div>
+          <div class="setting-row">
+            <div class="setting-copy">
+              <label for="lockImageAspect">Lock aspect ratio</label>
+              <small>Scale width and height together.</small>
+            </div>
+            <div class="setting-control">
+              <label class="switch">
+                <input id="lockImageAspect" v-model="lockAspect" type="checkbox" />
+                <span class="switch-track"></span>
+              </label>
+            </div>
+          </div>
+          <div class="setting-row">
+            <div class="setting-copy">
+              <label>Width scale</label>
+              <small>Percent of the source width.</small>
+            </div>
+            <div class="setting-control">
+              <RangeNumber
+                :model-value="model.image.scaleX"
+                :min="1"
+                :soft-max="200"
+                :soft-min="1"
+                :expand="100"
+                :revision="revision"
+                @update:model-value="updateImageScale('x', $event)"
+              />
+            </div>
+          </div>
+          <div class="setting-row">
+            <div class="setting-copy">
+              <label>Height scale</label>
+              <small>Percent of the source height.</small>
+            </div>
+            <div class="setting-control">
+              <RangeNumber
+                :model-value="model.image.scaleY"
+                :min="1"
+                :soft-max="200"
+                :soft-min="1"
+                :expand="100"
+                :revision="revision"
+                @update:model-value="updateImageScale('y', $event)"
+              />
             </div>
           </div>
           <div class="setting-row">

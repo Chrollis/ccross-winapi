@@ -76,11 +76,13 @@ typedef struct CW_Image {
     int w, h;
 } CW_Image;
 
-void cw_render_draw_image(CW_Surface* surface, const CW_Image* img, double x, double y);
+void cw_render_draw_image(
+    CW_Surface* surface, const CW_Image* img, double x, double y, double width, double height);
 
 /*
  * cross_x and cross_y offset the crosshair from the surface center.
  * image_x and image_y offset the image center from the surface center.
+ * image_scale_x and image_scale_y are integer percentages of the source size.
  */
 typedef struct CW_Cross {
     CW_Ring inner_ring;
@@ -92,6 +94,8 @@ typedef struct CW_Cross {
     CW_Image image;
     int image_x;
     int image_y;
+    int image_scale_x;
+    int image_scale_y;
 } CW_Cross;
 
 void cw_render_draw_cross(CW_Surface* surface, const CW_Cross* cross);

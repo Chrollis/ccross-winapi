@@ -241,6 +241,8 @@ static int test_arms_and_cross(void) {
     composed.image = (CW_Image){image_pixels, 5, 5};
     composed.image_x = 1;
     composed.image_y = 0;
+    composed.image_scale_x = 100;
+    composed.image_scale_y = 100;
 
     uint32_t composed_pixels[9 * 9] = {0};
     CW_Surface surface = {composed_pixels, 9, 9};
@@ -260,22 +262,56 @@ static int test_image_sampling(void) {
 
     uint32_t aligned_pixels[3] = {0};
     CW_Surface aligned = {aligned_pixels, 3, 1};
-    cw_render_draw_image(&aligned, &image, 0.0, 0.0);
+    cw_render_draw_image(&aligned, &image, 0.0, 0.0, 2.0, 1.0);
     CHECK(aligned_pixels[0] == image_pixels[0]);
     CHECK(aligned_pixels[1] == image_pixels[1]);
     CHECK(aligned_pixels[2] == 0);
 
     uint32_t shifted_pixels[3] = {0};
     CW_Surface shifted = {shifted_pixels, 3, 1};
-    cw_render_draw_image(&shifted, &image, 0.25, 0.0);
+    cw_render_draw_image(&shifted, &image, 0.25, 0.0, 2.0, 1.0);
     CHECK(shifted_pixels[0] == UINT32_C(0xBFBF0000));
     CHECK(shifted_pixels[1] == UINT32_C(0xFF4000BF));
     CHECK(shifted_pixels[2] == UINT32_C(0x40000040));
 
     uint32_t clipped_pixels[1] = {0};
     CW_Surface clipped = {clipped_pixels, 1, 1};
-    cw_render_draw_image(&clipped, &image, NAN, 0.0);
+    cw_render_draw_image(&clipped, &image, NAN, 0.0, 2.0, 1.0);
     CHECK(clipped_pixels[0] == 0);
+
+    uint32_t upscaled_pixels[4] = {0};
+    CW_Surface upscaled = {upscaled_pixels, 4, 1};
+    cw_render_draw_image(&upscaled, &image, 0.0, 0.0, 4.0, 1.0);
+    CHECK(upscaled_pixels[0] == image_pixels[0]);
+    CHECK(upscaled_pixels[1] == image_pixels[0]);
+    CHECK(upscaled_pixels[2] == image_pixels[1]);
+    CHECK(upscaled_pixels[3] == image_pixels[1]);
+
+    uint32_t downscaled_pixels[1] = {0};
+    CW_Surface downscaled = {downscaled_pixels, 1, 1};
+    cw_render_draw_image(&downscaled, &image, 0.0, 0.0, 1.0, 1.0);
+    CHECK(downscaled_pixels[0] == UINT32_C(0xFF800080));
+
+    uint32_t stretched_pixels[4] = {0};
+    CW_Surface stretched = {stretched_pixels, 2, 2};
+    cw_render_draw_image(&stretched, &image, 0.0, 0.0, 2.0, 2.0);
+    for (int y = 0; y < 2; ++y) {
+        CHECK(pixel_at(&stretched, 0, y) == image_pixels[0]);
+        CHECK(pixel_at(&stretched, 1, y) == image_pixels[1]);
+    }
+
+    uint32_t single_pixel[1] = {UINT32_C(0xFF0000FF)};
+    CW_Cross scaled = {0};
+    scaled.image = (CW_Image){single_pixel, 1, 1};
+    scaled.image_scale_x = 200;
+    scaled.image_scale_y = 100;
+    uint32_t cross_pixels[6 * 3] = {0};
+    CW_Surface cross_surface = {cross_pixels, 6, 3};
+    cw_render_draw_cross(&cross_surface, &scaled);
+    CHECK(pixel_at(&cross_surface, 2, 1) == single_pixel[0]);
+    CHECK(pixel_at(&cross_surface, 3, 1) == single_pixel[0]);
+    CHECK(pixel_at(&cross_surface, 1, 1) == 0);
+    CHECK(pixel_at(&cross_surface, 4, 1) == 0);
     return 0;
 }
 

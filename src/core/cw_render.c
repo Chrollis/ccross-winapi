@@ -320,9 +320,16 @@ void cw_render_draw_cross(CW_Surface* surface, const CW_Cross* cross) {
     const double cc_y = (double)surface->h * 0.5 + (double)cross->cross_y;
 
     if (cross->image.pixels != NULL) {
-        const double image_x = (double)surface->w * 0.5 + (double)cross->image_x - (double)cross->image.w * 0.5;
-        const double image_y = (double)surface->h * 0.5 + (double)cross->image_y - (double)cross->image.h * 0.5;
-        cw_render_draw_image(surface, &cross->image, image_x, image_y);
+        const double image_width =
+            (double)cross->image.w * (double)cross->image_scale_x / 100.0;
+        const double image_height =
+            (double)cross->image.h * (double)cross->image_scale_y / 100.0;
+        const double image_x =
+            (double)surface->w * 0.5 + (double)cross->image_x - image_width * 0.5;
+        const double image_y =
+            (double)surface->h * 0.5 + (double)cross->image_y - image_height * 0.5;
+        cw_render_draw_image(
+            surface, &cross->image, image_x, image_y, image_width, image_height);
     }
 
     if (cross->inner_ring.enabled) {
@@ -351,17 +358,20 @@ void cw_render_draw_cross(CW_Surface* surface, const CW_Cross* cross) {
     }
 }
 
-void cw_render_draw_image(CW_Surface* surface, const CW_Image* img, double x, double y) {
+void cw_render_draw_image(
+    CW_Surface* surface, const CW_Image* img, double x, double y, double width, double height) {
     CW_DEBUG(surface != NULL && surface->pixels != NULL);
     CW_DEBUG(surface->w > 0 && surface->h > 0);
     CW_DEBUG(img != NULL && img->pixels != NULL);
     CW_DEBUG(img->w > 0 && img->h > 0);
-    if (img == NULL || img->pixels == NULL || img->w <= 0 || img->h <= 0 || !isfinite(x) || !isfinite(y)) {
+    if (img == NULL || img->pixels == NULL || img->w <= 0 || img->h <= 0 ||
+        !isfinite(x) || !isfinite(y) || !isfinite(width) || !isfinite(height) ||
+        !(width > 0.0) || !(height > 0.0)) {
         return;
     }
 
-    const double max_x = x + (double)img->w;
-    const double max_y = y + (double)img->h;
+    const double max_x = x + width;
+    const double max_y = y + height;
     int left, top, right, bottom;
     if (!cw_render_clip_bounds(surface, x, y, max_x, max_y, &left, &top, &right, &bottom)) {
         return;
@@ -373,14 +383,16 @@ void cw_render_draw_image(CW_Surface* surface, const CW_Image* img, double x, do
             for (int sy = 0; sy < CW_RENDER_SAMPLE_DIM; ++sy) {
                 const double sample_y = (double)py + cw_render_sample_offsets[sy];
                 const double image_y = sample_y - y;
-                if (image_y < 0.0 || image_y >= (double)img->h) continue;
-                const int source_y = (int)image_y;
+                if (image_y < 0.0 || image_y >= height) continue;
+                const int source_y = (int)floor(image_y * (double)img->h / height);
+                if (source_y < 0 || source_y >= img->h) continue;
 
                 for (int sx = 0; sx < CW_RENDER_SAMPLE_DIM; ++sx) {
                     const double sample_x = (double)px + cw_render_sample_offsets[sx];
                     const double image_x = sample_x - x;
-                    if (image_x < 0.0 || image_x >= (double)img->w) continue;
-                    const int source_x = (int)image_x;
+                    if (image_x < 0.0 || image_x >= width) continue;
+                    const int source_x = (int)floor(image_x * (double)img->w / width);
+                    if (source_x < 0 || source_x >= img->w) continue;
                     cw_render_accumulate_sample(
                         &sum, img->pixels[(size_t)source_y * (size_t)img->w + (size_t)source_x]);
                 }

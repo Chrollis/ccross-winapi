@@ -242,6 +242,10 @@ static void bridge_append_image(BridgeBuffer* buffer, const CW_App* app) {
     bridge_buffer_append_int(buffer, app->config.crosshair.image_x);
     bridge_buffer_append_text(buffer, ",\"y\":");
     bridge_buffer_append_int(buffer, app->config.crosshair.image_y);
+    bridge_buffer_append_text(buffer, ",\"scaleX\":");
+    bridge_buffer_append_int(buffer, app->config.crosshair.image_scale_x);
+    bridge_buffer_append_text(buffer, ",\"scaleY\":");
+    bridge_buffer_append_int(buffer, app->config.crosshair.image_scale_y);
     bridge_buffer_append_text(buffer, ",\"width\":");
     bridge_buffer_append_int(buffer, width);
     bridge_buffer_append_text(buffer, ",\"height\":");
@@ -547,7 +551,9 @@ static bool bridge_parse_config(const char* request, CW_Config* config) {
         !bridge_parse_rgb(&input, &cross->arms.color) || !bridge_parse_separator(&input, ',') ||
         !bridge_parse_string(&input, image_path, sizeof(image_path)) || !bridge_parse_separator(&input, ',') ||
         !bridge_parse_integer(&input, &cross->image_x) || !bridge_parse_separator(&input, ',') ||
-        !bridge_parse_integer(&input, &cross->image_y) || !bridge_parse_separator(&input, ']')) {
+        !bridge_parse_integer(&input, &cross->image_y) || !bridge_parse_separator(&input, ',') ||
+        !bridge_parse_integer(&input, &cross->image_scale_x) || !bridge_parse_separator(&input, ',') ||
+        !bridge_parse_integer(&input, &cross->image_scale_y) || !bridge_parse_separator(&input, ']')) {
         return false;
     }
     bridge_skip_ws(&input);

@@ -13,6 +13,8 @@ function applyImage(state: ImageState, image: NativeImageInfo) {
   state.path = image.path;
   state.x = image.x;
   state.y = image.y;
+  state.scaleX = image.scaleX;
+  state.scaleY = image.scaleY;
   state.width = image.width;
   state.height = image.height;
   state.dataUrl = image.dataUrl;
@@ -68,6 +70,8 @@ export async function saveNativeConfig(state: CrosshairState) {
     state.image.path,
     state.image.x,
     state.image.y,
+    state.image.scaleX,
+    state.image.scaleY,
   );
 }
 
@@ -87,5 +91,9 @@ export function applyImageResult(state: CrosshairState, image: NativeBrowseResul
   if ("x" in image && "y" in image) {
     state.image.x = image.x;
     state.image.y = image.y;
+  }
+  if ("scaleX" in image && "scaleY" in image) {
+    state.image.scaleX = image.scaleX;
+    state.image.scaleY = image.scaleY;
   }
 }

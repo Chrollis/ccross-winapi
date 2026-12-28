@@ -21,6 +21,8 @@ export interface ImageState {
   path: string;
   x: number;
   y: number;
+  scaleX: number;
+  scaleY: number;
   width: number;
   height: number;
   dataUrl: string;
@@ -69,7 +71,7 @@ export const defaultCrosshair: CrosshairState = {
     thickness: 2,
     color: "#00ff00",
   },
-  image: { path: "", x: 0, y: 0, width: 0, height: 0, dataUrl: "" },
+  image: { path: "", x: 0, y: 0, scaleX: 100, scaleY: 100, width: 0, height: 0, dataUrl: "" },
 };
 
 const geometryPresets: Record<PresetName, GeometryPreset> = {

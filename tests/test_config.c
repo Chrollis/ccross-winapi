@@ -36,6 +36,8 @@ int main(void) {
     CHECK(defaults.crosshair.image.pixels == NULL);
     CHECK(defaults.crosshair.cross_x == 0 && defaults.crosshair.cross_y == 0);
     CHECK(defaults.crosshair.image_x == 0 && defaults.crosshair.image_y == 0);
+    CHECK(defaults.crosshair.image_scale_x == 100);
+    CHECK(defaults.crosshair.image_scale_y == 100);
 
     wchar_t temp_dir[MAX_PATH];
     const DWORD temp_dir_length = GetTempPathW((DWORD)(sizeof(temp_dir) / sizeof(temp_dir[0])), temp_dir);
@@ -51,6 +53,8 @@ int main(void) {
     expected.crosshair.angle_deg = 30;
     expected.crosshair.image_x = 3;
     expected.crosshair.image_y = 5;
+    expected.crosshair.image_scale_x = 125;
+    expected.crosshair.image_scale_y = 75;
     expected.crosshair.inner_ring.enabled = false;
     expected.crosshair.inner_ring.radius = 4;
     expected.crosshair.inner_ring.thickness = 3;
@@ -78,6 +82,8 @@ int main(void) {
     CHECK(loaded.crosshair.angle_deg == expected.crosshair.angle_deg);
     CHECK(loaded.crosshair.image_x == expected.crosshair.image_x);
     CHECK(loaded.crosshair.image_y == expected.crosshair.image_y);
+    CHECK(loaded.crosshair.image_scale_x == expected.crosshair.image_scale_x);
+    CHECK(loaded.crosshair.image_scale_y == expected.crosshair.image_scale_y);
     CHECK(ring_equal(&loaded.crosshair.inner_ring, &expected.crosshair.inner_ring));
     CHECK(arms_equal(&loaded.crosshair.arms, &expected.crosshair.arms));
     CHECK(ring_equal(&loaded.crosshair.outer_ring, &expected.crosshair.outer_ring));
@@ -94,5 +100,7 @@ int main(void) {
     CHECK(ring_equal(&missing.crosshair.outer_ring, &defaults.crosshair.outer_ring));
     CHECK(missing.image_path[0] == L'\0');
     CHECK(missing.crosshair.image.pixels == NULL);
+    CHECK(missing.crosshair.image_scale_x == 100);
+    CHECK(missing.crosshair.image_scale_y == 100);
     return 0;
 }

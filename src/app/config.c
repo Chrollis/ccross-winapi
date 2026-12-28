@@ -41,6 +41,8 @@ void cw_config_defaults(CW_Config* cfg) {
                 .thickness = 2,
                 .color = green,
             },
+        .image_scale_x = 100,
+        .image_scale_y = 100,
     };
     cfg->image_path[0] = L'\0';
 }
@@ -186,6 +188,10 @@ bool cw_config_load(LPCWSTR path, CW_Config* cfg) {
     cross->angle_deg = config_read_int(path, L"crosshair", L"angle_deg", cross->angle_deg);
     cross->image_x = config_read_int(path, L"crosshair", L"image_x", cross->image_x);
     cross->image_y = config_read_int(path, L"crosshair", L"image_y", cross->image_y);
+    cross->image_scale_x =
+        config_read_int(path, L"crosshair", L"image_scale_x", cross->image_scale_x);
+    cross->image_scale_y =
+        config_read_int(path, L"crosshair", L"image_scale_y", cross->image_scale_y);
     cross->cross_x = config_read_int(path, L"crosshair", L"cross_x", cross->cross_x);
     cross->cross_y = config_read_int(path, L"crosshair", L"cross_y", cross->cross_y);
     config_load_ring(path, L"inner_ring", &cross->inner_ring);
@@ -225,7 +231,13 @@ bool cw_config_save(LPCWSTR path, const CW_Config* cfg) {
         !config_append(
             text, sizeof(text) / sizeof(text[0]), &length, L"image_x=%d\r\n", cfg->crosshair.image_x) ||
         !config_append(
-            text, sizeof(text) / sizeof(text[0]), &length, L"image_y=%d\r\n\r\n", cfg->crosshair.image_y) ||
+            text, sizeof(text) / sizeof(text[0]), &length, L"image_y=%d\r\n", cfg->crosshair.image_y) ||
+        !config_append(
+            text, sizeof(text) / sizeof(text[0]), &length, L"image_scale_x=%d\r\n",
+            cfg->crosshair.image_scale_x) ||
+        !config_append(
+            text, sizeof(text) / sizeof(text[0]), &length, L"image_scale_y=%d\r\n\r\n",
+            cfg->crosshair.image_scale_y) ||
         !config_append_ring(
             text, sizeof(text) / sizeof(text[0]), &length, L"inner_ring", &cfg->crosshair.inner_ring) ||
         !config_append_arms(text, sizeof(text) / sizeof(text[0]), &length, &cfg->crosshair.arms) ||

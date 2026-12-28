@@ -20,6 +20,8 @@ interface NativeImageInfo {
   path: string;
   x: number;
   y: number;
+  scaleX: number;
+  scaleY: number;
   width: number;
   height: number;
   dataUrl: string;
