@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 4.0)
-project(ccross_winapi VERSION 0.1.0 LANGUAGES C)
+project(ccross_winapi VERSION 0.1.0 LANGUAGES C CXX)
 
 set(CMAKE_C_STANDARD 23)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -13,6 +13,16 @@ function(ccross_enable_warnings target)
         target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
     endif()
 endfunction()
+
+set(WEBVIEW_BUILD_SHARED_LIBRARY OFF CACHE BOOL "" FORCE)
+set(WEBVIEW_BUILD_STATIC_LIBRARY ON CACHE BOOL "" FORCE)
+set(WEBVIEW_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(WEBVIEW_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(WEBVIEW_BUILD_DOCS OFF CACHE BOOL "" FORCE)
+set(WEBVIEW_INSTALL_TARGETS OFF CACHE BOOL "" FORCE)
+set(WEBVIEW_ENABLE_CHECKS OFF CACHE BOOL "" FORCE)
+
+add_subdirectory(third_party/webview EXCLUDE_FROM_ALL)
 
 add_subdirectory(src/core)
 add_subdirectory(src/app)

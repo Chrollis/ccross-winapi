@@ -17,6 +17,7 @@ list(APPEND APP_SOURCES "${APP_RESOURCE}")
 add_executable(ccross_winapi WIN32 ${APP_SOURCES})
 target_link_libraries(ccross_winapi PRIVATE
     ccross_core
+    webview::core_static
     comdlg32
     gdi32
     ole32

@@ -8,6 +8,7 @@
 #include "path.h"
 
 static LPCWSTR kMainWndClass = L"CCrossMainWnd";
+static const char kUiUrl[] = "http://127.0.0.1:5173/";
 static int kInitialOverlaySize = 128;
 
 enum {
@@ -51,6 +52,15 @@ static void app_render_crosshair(CW_App* app) {
     if (app->config.cross_enabled) {
         cw_render_draw_cross(&surface, &app->config.crosshair);
     }
+}
+
+static void app_resize_webview(CW_App* app) {
+    if (app == NULL || app->main_wnd == NULL || app->webview == NULL) return;
+
+    HWND widget = webview_get_native_handle(app->webview, WEBVIEW_NATIVE_HANDLE_KIND_UI_WIDGET);
+    RECT client;
+    if (widget == NULL || !GetClientRect(app->main_wnd, &client)) return;
+    MoveWindow(widget, 0, 0, client.right - client.left, client.bottom - client.top, TRUE);
 }
 
 static void app_hide_overlay(CW_App* app) {
@@ -149,6 +159,16 @@ static LRESULT CALLBACK app_main_wnd_proc(
         case kMsgUpdateOverlay:
             if (app != NULL) app_update_overlay(app);
             return 0;
+        case WM_SIZE:
+            if (app != NULL) app_resize_webview(app);
+            return 0;
+        case WM_CLOSE:
+            if (app != NULL && app->webview != NULL) {
+                webview_destroy(app->webview);
+                app->webview = NULL;
+            }
+            DestroyWindow(hwnd);
+            return 0;
         case WM_DESTROY:
             if (app != NULL) app->main_wnd = NULL;
             PostQuitMessage(0);
@@ -209,6 +229,31 @@ bool cw_app_init(CW_App* app, HINSTANCE hInstance) {
         NULL, NULL, hInstance, app);
     if (app->main_wnd == NULL) goto fail;
 
+    operation = L"webview_create";
+    SetLastError(0);
+#ifdef CW_NDEBUG
+    app->webview = webview_create(0, app->main_wnd);
+#else
+    app->webview = webview_create(1, app->main_wnd);
+#endif
+    if (app->webview == NULL) {
+        SetLastError(ERROR_NOT_SUPPORTED);
+        goto fail;
+    }
+
+    operation = L"webview_set_size";
+    if (WEBVIEW_FAILED(webview_set_size(app->webview, 1180, 780, WEBVIEW_HINT_NONE))) {
+        SetLastError(ERROR_GEN_FAILURE);
+        goto fail;
+    }
+    app_resize_webview(app);
+
+    operation = L"webview_navigate";
+    if (WEBVIEW_FAILED(webview_navigate(app->webview, kUiUrl))) {
+        SetLastError(ERROR_GEN_FAILURE);
+        goto fail;
+    }
+
     const int overlay_x = (GetSystemMetrics(SM_CXSCREEN) - kInitialOverlaySize) / 2;
     const int overlay_y = (GetSystemMetrics(SM_CYSCREEN) - kInitialOverlaySize) / 2;
 
@@ -263,6 +308,10 @@ void cw_app_dtor(CW_App* app) {
     cw_target_dtor(&app->target);
     overlay_dtor(&app->overlay);
 
+    if (app->webview != NULL) {
+        webview_destroy(app->webview);
+        app->webview = NULL;
+    }
     if (app->main_wnd != NULL && IsWindow(app->main_wnd)) {
         DestroyWindow(app->main_wnd);
     }
