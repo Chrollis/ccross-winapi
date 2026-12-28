@@ -35,6 +35,9 @@ Run the application:
 .\build\src\app\ccross_winapi.exe
 ```
 
+Closing the main window hides it to the notification area. Use the tray icon
+to reopen the settings window or choose `Exit` to stop the overlay process.
+
 ## Configuration
 
 The INI file is stored in the per-user writable directory:

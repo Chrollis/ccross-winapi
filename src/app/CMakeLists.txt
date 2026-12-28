@@ -7,6 +7,7 @@ set(APP_SOURCES
     overlay.c
     path.c
     target.c
+    tray.c
     webview_host.cc
     window_list.c
 )

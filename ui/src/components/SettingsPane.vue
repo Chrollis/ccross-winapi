@@ -15,6 +15,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   "update:preset": [value: PresetName];
   browse: [];
+  clear: [];
 }>();
 
 const model = props.state;
@@ -412,6 +413,18 @@ function updateImageScale(axis: "x" | "y", value: number) {
                   <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5">
                     <path d="M2.5 6.5h5l1.5 2h8.5v7.5a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1z"></path>
                     <path d="M2.5 6.5V4.5a1 1 0 0 1 1-1h4l1.5 2h7.5a1 1 0 0 1 1 1v2"></path>
+                  </svg>
+                </button>
+                <button
+                  class="browse-button"
+                  type="button"
+                  title="Clear image"
+                  aria-label="Clear image"
+                  :disabled="!model.image.path && !model.image.dataUrl"
+                  @click="emit('clear')"
+                >
+                  <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5">
+                    <path d="M5 5l10 10M15 5 5 15"></path>
                   </svg>
                 </button>
               </div>

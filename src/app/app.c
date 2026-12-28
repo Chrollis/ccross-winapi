@@ -18,6 +18,12 @@ static int kInitialOverlaySize = 128;
 
 enum {
     kMsgUpdateOverlay = WM_APP + 1,
+    kMsgTray = WM_APP + 2,
+};
+
+enum {
+    kTrayCommandOpen = 1,
+    kTrayCommandExit = 2,
 };
 
 static void app_show_win32_error(const wchar_t* operation, DWORD error) {
@@ -80,6 +86,54 @@ static bool app_load_ui(CW_App* app) {
         return !WEBVIEW_FAILED(webview_navigate(app->webview, kUiHostedUrl));
     }
     return !WEBVIEW_FAILED(webview_navigate(app->webview, kUiDevUrl));
+}
+
+static void app_show_main_window(CW_App* app) {
+    if (app == NULL || app->main_wnd == NULL) return;
+    ShowWindow(app->main_wnd, IsIconic(app->main_wnd) ? SW_RESTORE : SW_SHOW);
+    SetForegroundWindow(app->main_wnd);
+}
+
+static void app_request_exit(CW_App* app) {
+    if (app == NULL) return;
+    app->exiting = true;
+    cw_tray_dtor(&app->tray);
+    if (app->webview != NULL) {
+        webview_destroy(app->webview);
+        app->webview = NULL;
+    }
+    if (app->main_wnd != NULL && IsWindow(app->main_wnd)) {
+        DestroyWindow(app->main_wnd);
+    }
+}
+
+static void app_handle_tray_command(CW_App* app, UINT command) {
+    if (app == NULL) return;
+    if (command == kTrayCommandOpen) {
+        app_show_main_window(app);
+    } else if (command == kTrayCommandExit) {
+        app_request_exit(app);
+    }
+}
+
+static void app_show_tray_menu(CW_App* app) {
+    if (app == NULL || app->main_wnd == NULL) return;
+    HMENU menu = CreatePopupMenu();
+    if (menu == NULL) return;
+
+    AppendMenuW(menu, MF_STRING, kTrayCommandOpen, L"Open CCross");
+    AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
+    AppendMenuW(menu, MF_STRING, kTrayCommandExit, L"Exit");
+
+    POINT cursor;
+    GetCursorPos(&cursor);
+    SetForegroundWindow(app->main_wnd);
+    const UINT command = (UINT)TrackPopupMenu(
+        menu, TPM_RIGHTBUTTON | TPM_RETURNCMD | TPM_NONOTIFY,
+        cursor.x, cursor.y, 0, app->main_wnd, NULL);
+    PostMessageW(app->main_wnd, WM_NULL, 0, 0);
+    DestroyMenu(menu);
+    if (command != 0) app_handle_tray_command(app, command);
 }
 
 static void app_hide_overlay(CW_App* app) {
@@ -168,6 +222,12 @@ static LRESULT CALLBACK app_main_wnd_proc(
     HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     CW_App* app = (CW_App*)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
 
+    if (app != NULL && app->taskbar_created_msg != 0 &&
+        msg == app->taskbar_created_msg) {
+        cw_tray_add(&app->tray);
+        return 0;
+    }
+
     switch (msg) {
         case WM_NCCREATE: {
             const CREATESTRUCTW* create = (const CREATESTRUCTW*)lParam;
@@ -178,18 +238,48 @@ static LRESULT CALLBACK app_main_wnd_proc(
         case kMsgUpdateOverlay:
             if (app != NULL) app_update_overlay(app);
             return 0;
+        case kMsgTray:
+            if (app != NULL) {
+                const UINT event = LOWORD(lParam);
+                if (event == WM_LBUTTONUP || event == WM_LBUTTONDBLCLK ||
+                    event == NIN_SELECT || event == NIN_KEYSELECT) {
+                    app_show_main_window(app);
+                } else if (event == WM_RBUTTONUP || event == WM_CONTEXTMENU) {
+                    app_show_tray_menu(app);
+                }
+            }
+            return 0;
+        case WM_COMMAND:
+            if (app != NULL && HIWORD(wParam) == 0 && lParam == 0) {
+                app_handle_tray_command(app, LOWORD(wParam));
+                return 0;
+            }
+            return DefWindowProcW(hwnd, msg, wParam, lParam);
         case WM_SIZE:
             if (app != NULL) app_resize_webview(app);
             return 0;
         case WM_CLOSE:
-            if (app != NULL && app->webview != NULL) {
-                webview_destroy(app->webview);
-                app->webview = NULL;
+            if (app != NULL && !app->exiting) {
+                ShowWindow(hwnd, SW_HIDE);
+                return 0;
             }
-            DestroyWindow(hwnd);
+            if (app != NULL) {
+                app_request_exit(app);
+            } else {
+                DestroyWindow(hwnd);
+            }
+            return 0;
+        case WM_QUERYENDSESSION:
+            if (app != NULL) app->exiting = true;
+            return TRUE;
+        case WM_ENDSESSION:
+            if (wParam != 0 && app != NULL) app_request_exit(app);
             return 0;
         case WM_DESTROY:
-            if (app != NULL) app->main_wnd = NULL;
+            if (app != NULL) {
+                cw_tray_dtor(&app->tray);
+                app->main_wnd = NULL;
+            }
             PostQuitMessage(0);
             return 0;
         default:
@@ -249,6 +339,23 @@ bool cw_app_init(CW_App* app, HINSTANCE hInstance) {
         CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT,
         NULL, NULL, hInstance, app);
     if (app->main_wnd == NULL) goto fail;
+
+    operation = L"RegisterWindowMessageW";
+    SetLastError(0);
+    app->taskbar_created_msg = RegisterWindowMessageW(L"TaskbarCreated");
+    if (app->taskbar_created_msg == 0) goto fail;
+
+    operation = L"cw_tray_ctor";
+    HICON tray_icon = LoadIconW(hInstance, MAKEINTRESOURCEW(101));
+    if (tray_icon == NULL) {
+        SetLastError(ERROR_NOT_FOUND);
+        goto fail;
+    }
+    SetLastError(0);
+    if (!cw_tray_ctor(
+            &app->tray, app->main_wnd, tray_icon, kMsgTray, L"CCross")) {
+        goto fail;
+    }
 
     operation = L"webview_create";
     SetLastError(0);
@@ -332,6 +439,7 @@ void cw_app_dtor(CW_App* app) {
 
     cw_target_dtor(&app->target);
     overlay_dtor(&app->overlay);
+    cw_tray_dtor(&app->tray);
 
     if (app->webview != NULL) {
         webview_destroy(app->webview);

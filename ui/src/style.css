@@ -879,7 +879,7 @@
   .path-control {
     width: 100%;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 32px;
+    grid-template-columns: minmax(0, 1fr) 32px 32px;
     gap: 4px;
   }
 
@@ -897,6 +897,11 @@
 
   .browse-button:hover {
     background: #fbfbfb;
+  }
+
+  .browse-button:disabled {
+    opacity: 0.4;
+    cursor: default;
   }
 
   .browse-button svg {

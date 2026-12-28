@@ -152,6 +152,15 @@ async function browseImage() {
   }
 }
 
+function clearImage() {
+  state.image.path = "";
+  state.image.width = 0;
+  state.image.height = 0;
+  state.image.dataUrl = "";
+  dirty.value = true;
+  saveError.value = "";
+}
+
 async function openConfigFolder() {
   if (!native) return;
   try {
@@ -203,6 +212,7 @@ onBeforeUnmount(() => {
             :revision="revision"
             @update:preset="onPreset"
             @browse="browseImage"
+            @clear="clearImage"
           />
           <footer class="content-footer">
             <div class="save-status" :class="{ dirty: dirty || saveError }">
