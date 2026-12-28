@@ -42,3 +42,15 @@ target_include_directories(test_path PRIVATE "${CMAKE_SOURCE_DIR}/src/app")
 target_link_libraries(test_path PRIVATE ccross_core)
 ccross_enable_warnings(test_path)
 add_test(NAME test_path COMMAND test_path)
+
+add_executable(test_target
+    test_target.c
+    "${CMAKE_SOURCE_DIR}/src/app/target.c"
+)
+target_include_directories(test_target PRIVATE "${CMAKE_SOURCE_DIR}/src/app")
+target_link_libraries(test_target PRIVATE
+    ccross_core
+    user32
+)
+ccross_enable_warnings(test_target)
+add_test(NAME test_target COMMAND test_target)
