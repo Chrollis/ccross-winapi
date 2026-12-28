@@ -33,3 +33,12 @@ target_compile_definitions(test_image PRIVATE
 )
 ccross_enable_warnings(test_image)
 add_test(NAME test_image COMMAND test_image)
+
+add_executable(test_path
+    test_path.c
+    "${CMAKE_SOURCE_DIR}/src/app/path.c"
+)
+target_include_directories(test_path PRIVATE "${CMAKE_SOURCE_DIR}/src/app")
+target_link_libraries(test_path PRIVATE ccross_core)
+ccross_enable_warnings(test_path)
+add_test(NAME test_path COMMAND test_path)
