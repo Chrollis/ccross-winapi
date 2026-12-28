@@ -700,6 +700,13 @@ static void bridge_open_config_folder(const char* id, const char* request, void*
     webview_return(app->webview, id, 0, cw_app_open_config_folder(app) ? "true" : "false");
 }
 
+static void bridge_ui_ready(const char* id, const char* request, void* arg) {
+    (void)request;
+    CW_App* app = arg;
+    cw_app_reveal_ui(app);
+    webview_return(app->webview, id, 0, "");
+}
+
 bool cw_bridge_init(CW_App* app) {
     if (app == NULL || app->webview == NULL) {
         SetLastError(ERROR_INVALID_PARAMETER);
@@ -713,6 +720,7 @@ bool cw_bridge_init(CW_App* app) {
         {"ccross_target_list", bridge_target_list},   {"ccross_target_select", bridge_target_select},
         {"ccross_config_get", bridge_config_get},     {"ccross_config_save", bridge_config_save},
         {"ccross_image_browse", bridge_image_browse}, {"ccross_open_config_folder", bridge_open_config_folder},
+        {"ccross_ui_ready", bridge_ui_ready},
     };
     for (size_t i = 0; i < sizeof(bindings) / sizeof(bindings[0]); ++i) {
         if (WEBVIEW_FAILED(webview_bind(app->webview, bindings[i].name, bindings[i].callback, app))) {

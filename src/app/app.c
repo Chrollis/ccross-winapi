@@ -15,6 +15,8 @@ static const char kUiDevUrl[] = "http://127.0.0.1:5173/";
 static const char kUiHostedUrl[] = "https://ccross.local/index.html";
 static const wchar_t kUiHostName[] = L"ccross.local";
 static int kInitialOverlaySize = 128;
+static const UINT_PTR kStartupTimerId = 1;
+static const ULONGLONG kStartupTimeoutMs = 10000;
 
 enum {
     kMsgUpdateOverlay = WM_APP + 1,
@@ -97,6 +99,7 @@ static void app_show_main_window(CW_App* app) {
 static void app_request_exit(CW_App* app) {
     if (app == NULL) return;
     app->exiting = true;
+    if (app->main_wnd != NULL) KillTimer(app->main_wnd, kStartupTimerId);
     cw_tray_dtor(&app->tray);
     if (app->webview != NULL) {
         webview_destroy(app->webview);
@@ -104,6 +107,33 @@ static void app_request_exit(CW_App* app) {
     }
     if (app->main_wnd != NULL && IsWindow(app->main_wnd)) {
         DestroyWindow(app->main_wnd);
+    }
+}
+
+void cw_app_reveal_ui(CW_App* app) {
+    if (app == NULL || app->ui_revealed) return;
+    app->ui_revealed = true;
+    if (app->main_wnd != NULL) KillTimer(app->main_wnd, kStartupTimerId);
+
+    HWND widget =
+        app->webview != NULL
+            ? webview_get_native_handle(
+                  app->webview, WEBVIEW_NATIVE_HANDLE_KIND_UI_WIDGET)
+            : NULL;
+    if (widget != NULL && app->main_wnd != NULL) {
+        RECT client;
+        if (GetClientRect(app->main_wnd, &client)) {
+            MoveWindow(
+                widget, 0, 0, client.right - client.left,
+                client.bottom - client.top, TRUE);
+        }
+        ShowWindow(widget, SW_SHOW);
+        UpdateWindow(widget);
+    }
+    if (app->main_wnd != NULL && IsWindow(app->main_wnd)) {
+        const int command = app->show_command != 0 ? app->show_command : SW_SHOWNORMAL;
+        ShowWindow(app->main_wnd, command);
+        UpdateWindow(app->main_wnd);
     }
 }
 
@@ -258,6 +288,15 @@ static LRESULT CALLBACK app_main_wnd_proc(
         case WM_SIZE:
             if (app != NULL) app_resize_webview(app);
             return 0;
+        case WM_TIMER:
+            if (app != NULL && wParam == kStartupTimerId && !app->ui_revealed) {
+                if (GetTickCount64() - app->startup_started_ms >=
+                    kStartupTimeoutMs) {
+                    cw_app_reveal_ui(app);
+                }
+                return 0;
+            }
+            return DefWindowProcW(hwnd, msg, wParam, lParam);
         case WM_CLOSE:
             if (app != NULL && !app->exiting) {
                 ShowWindow(hwnd, SW_HIDE);
@@ -316,13 +355,19 @@ bool cw_app_init(CW_App* app, HINSTANCE hInstance) {
 
     app_load_configured_image(app, app->executable_dir);
 
+    app->icon = LoadIconW(hInstance, MAKEINTRESOURCEW(101));
+    if (app->icon == NULL) {
+        SetLastError(ERROR_NOT_FOUND);
+        return false;
+    }
+
     WNDCLASSW window_class = {
         .lpfnWndProc = app_main_wnd_proc,
         .hInstance = hInstance,
         .lpszClassName = kMainWndClass,
         .hCursor = LoadCursorW(NULL, IDC_ARROW),
-        .hIcon = LoadIconW(hInstance, MAKEINTRESOURCEW(101)),
-        .hbrBackground = GetSysColorBrush(COLOR_WINDOW),
+        .hIcon = app->icon,
+        .hbrBackground = GetSysColorBrush(COLOR_3DFACE),
     };
 
     operation = L"RegisterClassW";
@@ -346,14 +391,9 @@ bool cw_app_init(CW_App* app, HINSTANCE hInstance) {
     if (app->taskbar_created_msg == 0) goto fail;
 
     operation = L"cw_tray_ctor";
-    HICON tray_icon = LoadIconW(hInstance, MAKEINTRESOURCEW(101));
-    if (tray_icon == NULL) {
-        SetLastError(ERROR_NOT_FOUND);
-        goto fail;
-    }
     SetLastError(0);
     if (!cw_tray_ctor(
-            &app->tray, app->main_wnd, tray_icon, kMsgTray, L"CCross")) {
+            &app->tray, app->main_wnd, app->icon, kMsgTray, L"CCross")) {
         goto fail;
     }
 
@@ -368,12 +408,17 @@ bool cw_app_init(CW_App* app, HINSTANCE hInstance) {
         SetLastError(ERROR_NOT_SUPPORTED);
         goto fail;
     }
+    HWND webview_widget =
+        webview_get_native_handle(
+            app->webview, WEBVIEW_NATIVE_HANDLE_KIND_UI_WIDGET);
+    if (webview_widget != NULL) ShowWindow(webview_widget, SW_HIDE);
 
     operation = L"webview_set_size";
     if (WEBVIEW_FAILED(webview_set_size(app->webview, 1180, 780, WEBVIEW_HINT_NONE))) {
         SetLastError(ERROR_GEN_FAILURE);
         goto fail;
     }
+    cw_webview_set_default_background(app->webview, 255, 243, 243, 243);
     app_resize_webview(app);
 
     const int overlay_x = (GetSystemMetrics(SM_CXSCREEN) - kInitialOverlaySize) / 2;
@@ -421,8 +466,14 @@ int cw_app_run(CW_App* app, int nShowCmd) {
     CW_DEBUG(app != NULL);
     if (app == NULL || app->main_wnd == NULL) return 1;
 
-    ShowWindow(app->main_wnd, nShowCmd);
-    UpdateWindow(app->main_wnd);
+    app->show_command = nShowCmd;
+    app->startup_started_ms = GetTickCount64();
+    if (!app->ui_revealed) {
+        SetTimer(app->main_wnd, kStartupTimerId, 100, NULL);
+    } else {
+        ShowWindow(app->main_wnd, nShowCmd);
+        UpdateWindow(app->main_wnd);
+    }
     PostMessageW(app->main_wnd, kMsgUpdateOverlay, 0, 0);
 
     MSG msg;
@@ -440,6 +491,7 @@ void cw_app_dtor(CW_App* app) {
     cw_target_dtor(&app->target);
     overlay_dtor(&app->overlay);
     cw_tray_dtor(&app->tray);
+    if (app->main_wnd != NULL) KillTimer(app->main_wnd, kStartupTimerId);
 
     if (app->webview != NULL) {
         webview_destroy(app->webview);

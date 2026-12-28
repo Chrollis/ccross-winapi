@@ -186,6 +186,7 @@ onMounted(async () => {
   } finally {
     await nextTick();
     suppressDirty = false;
+    window.ccross_ui_ready?.();
   }
 });
 

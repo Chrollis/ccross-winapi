@@ -9,6 +9,7 @@
 
 typedef struct CW_App {
     HINSTANCE instance;
+    HICON icon;                // shared resource
     HWND main_wnd;             // owned
     webview_t webview;         // owned
     CW_Overlay overlay;        // owned
@@ -19,8 +20,11 @@ typedef struct CW_App {
     wchar_t config_dir[MAX_PATH];
     wchar_t config_path[MAX_PATH];
     UINT taskbar_created_msg;
+    uint64_t startup_started_ms;
+    int show_command;
     bool com_is_init;
     bool exiting;
+    bool ui_revealed;
 } CW_App;
 
 bool cw_app_init(CW_App* app, HINSTANCE hInstance);
@@ -29,3 +33,4 @@ void cw_app_dtor(CW_App* app);
 bool cw_app_set_target(CW_App* app, HWND target_wnd);
 bool cw_app_apply_config(CW_App* app, const CW_Config* config);
 bool cw_app_open_config_folder(const CW_App* app);
+void cw_app_reveal_ui(CW_App* app);

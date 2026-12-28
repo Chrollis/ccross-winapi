@@ -81,4 +81,5 @@ interface Window {
   ccross_config_save?: (...args: Array<string | number | boolean>) => Promise<NativeSaveResult>;
   ccross_image_browse?: () => Promise<NativeBrowseResult>;
   ccross_open_config_folder?: () => Promise<boolean>;
+  ccross_ui_ready?: () => Promise<void>;
 }
