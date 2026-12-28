@@ -5,6 +5,9 @@
  * Colors are straight (not premultiplied) RGBA.
  * Surface pixels are premultiplied 0xAARRGGBB, matching a little-endian
  * 32 bpp Windows DIB (memory bytes B, G, R, A). The caller owns pixels.
+ *
+ * Geometry uses continuous surface coordinates. Pixel (x, y) occupies
+ * [x, x + 1) x [y, y + 1) and is sampled at points inside that square.
  */
 typedef struct CW_Color {
     uint8_t r, g, b, a;
@@ -22,13 +25,17 @@ void cw_render_clear(CW_Surface* surface);
  * with source-over semantics. Fully transparent sources are no-ops and fully
  * opaque sources replace the destination. Writes are clipped to the surface.
  */
-void cw_render_draw_point(CW_Surface* surface, int x, int y, CW_Color c);
-void cw_render_draw_line(CW_Surface* surface, int x1, int y1, int x2, int y2, CW_Color c);
-void cw_render_draw_bar(CW_Surface* surface, int x1, int y1, int x2, int y2, int t, CW_Color c);
+void cw_render_draw_point(CW_Surface* surface, double x, double y, CW_Color c);
+void cw_render_draw_line(CW_Surface* surface, double x1, double y1, double x2, double y2, CW_Color c);
+void cw_render_draw_bar(CW_Surface* surface, double x1, double y1, double x2, double y2, double t, CW_Color c);
 
-void cw_render_draw_circle(CW_Surface* surface, int cx, int cy, int r, CW_Color c);
-void cw_render_draw_disk(CW_Surface* surface, int cx, int cy, int r, CW_Color c);
+void cw_render_draw_circle(CW_Surface* surface, double cx, double cy, double r, CW_Color c);
+void cw_render_draw_disk(CW_Surface* surface, double cx, double cy, double r, CW_Color c);
 
+/*
+ * Ring and arm values are persisted configuration in integer screen units.
+ * Rendering converts them to continuous geometry without intermediate rounding.
+ */
 typedef struct CW_Ring {
     bool enabled;
     int radius;
@@ -36,7 +43,7 @@ typedef struct CW_Ring {
     CW_Color color;
 } CW_Ring;
 
-void cw_render_draw_ring(CW_Surface* surface, int cx, int cy, int r, int t, CW_Color c);
+void cw_render_draw_ring(CW_Surface* surface, double cx, double cy, double r, double t, CW_Color c);
 
 typedef struct CW_Arm {
     bool enabled;
@@ -51,7 +58,14 @@ typedef struct CW_Arm {
 } CW_Arm;
 
 void cw_render_draw_arm(
-    CW_Surface* surface, int cx, int cy, int gap, int length, int thickness, int angle_deg, CW_Color c);
+    CW_Surface* surface,
+    double cx,
+    double cy,
+    double gap,
+    double length,
+    double thickness,
+    double angle_deg,
+    CW_Color c);
 
 /*
  * Pixels are premultiplied 0xAARRGGBB. The owner of CW_Image owns pixels;
@@ -62,7 +76,7 @@ typedef struct CW_Image {
     int w, h;
 } CW_Image;
 
-void cw_render_draw_image(CW_Surface* surface, const CW_Image* img, int x, int y);
+void cw_render_draw_image(CW_Surface* surface, const CW_Image* img, double x, double y);
 
 /*
  * cross_x and cross_y offset the crosshair from the surface center.

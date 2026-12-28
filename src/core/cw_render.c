@@ -3,6 +3,35 @@
 #include <string.h>
 #include "cw_exception.h"
 
+#define CW_RENDER_SAMPLE_DIM 8
+#define CW_RENDER_SAMPLE_COUNT (CW_RENDER_SAMPLE_DIM * CW_RENDER_SAMPLE_DIM)
+
+static const double cw_render_sample_offsets[CW_RENDER_SAMPLE_DIM] = {
+    0.0625, 0.1875, 0.3125, 0.4375, 0.5625, 0.6875, 0.8125, 0.9375,
+};
+
+typedef struct CW_RenderSampleSum {
+    uint32_t b, g, r, a;
+} CW_RenderSampleSum;
+
+typedef bool (*CW_RenderInsideFn)(double x, double y, const void* shape);
+
+typedef struct CW_RenderPointShape {
+    double x, y, half_size;
+} CW_RenderPointShape;
+
+typedef struct CW_RenderSegmentShape {
+    double origin_x, origin_y;
+    double unit_x, unit_y;
+    double start, end;
+    double half_thickness;
+} CW_RenderSegmentShape;
+
+typedef struct CW_RenderRingShape {
+    double cx, cy;
+    double inner_radius, outer_radius;
+} CW_RenderRingShape;
+
 static uint32_t cw_color_to_pixel(CW_Color color) {
     const uint32_t a = color.a;
     const uint32_t r = (color.r * a + 127u) / 255u;
@@ -50,276 +79,249 @@ static void cw_render_put_pixel(CW_Surface* surface, int64_t x, int64_t y, uint3
     }
 }
 
-void cw_render_draw_point(CW_Surface* surface, int x, int y, CW_Color c) {
-    CW_DEBUG(surface != NULL && surface->pixels != NULL);
-    CW_DEBUG(surface->w > 0 && surface->h > 0);
-    cw_render_put_pixel(surface, x, y, cw_color_to_pixel(c));
+static void cw_render_accumulate_sample(CW_RenderSampleSum* sum, uint32_t pixel) {
+    sum->b += pixel & 0xFFu;
+    sum->g += (pixel >> 8) & 0xFFu;
+    sum->r += (pixel >> 16) & 0xFFu;
+    sum->a += pixel >> 24;
 }
 
-static void cw_render_put_line(CW_Surface* surface, int64_t x1, int64_t y1, int64_t x2, int64_t y2, uint32_t c) {
-    CW_DEBUG(surface != NULL && surface->pixels != NULL);
-    CW_DEBUG(surface->w > 0 && surface->h > 0);
-
-    if (x2 < x1 || (x2 == x1 && y2 < y1)) {
-        const int64_t swap_x = x1;
-        const int64_t swap_y = y1;
-        x1 = x2;
-        y1 = y2;
-        x2 = swap_x;
-        y2 = swap_y;
-    }
-
-    int64_t dx = x2 - x1;
-    int64_t dy = y2 - y1;
-    const int64_t sx = dx < 0 ? (dx = -dx, -1) : 1;
-    const int64_t sy = dy < 0 ? (dy = -dy, -1) : 1;
-    int64_t x = x1, y = y1;
-
-    if (dx > dy) {
-        int64_t err = dx - 2 * dy;
-        while (cw_render_put_pixel(surface, x, y, c), x != x2 || y != y2) {
-            x += sx;
-            if (err < 0) {
-                y += sy;
-                err += 2 * (dx - dy);
-            } else {
-                err -= 2 * dy;
-            }
-        }
-    } else {
-        int64_t err = dy - 2 * dx;
-        while (cw_render_put_pixel(surface, x, y, c), x != x2 || y != y2) {
-            y += sy;
-            if (err < 0) {
-                x += sx;
-                err += 2 * (dy - dx);
-            } else {
-                err -= 2 * dx;
-            }
-        }
+static void cw_render_commit_samples(CW_Surface* surface, int x, int y, const CW_RenderSampleSum* sum) {
+    const uint32_t half = CW_RENDER_SAMPLE_COUNT / 2;
+    const uint32_t b = (sum->b + half) / CW_RENDER_SAMPLE_COUNT;
+    const uint32_t g = (sum->g + half) / CW_RENDER_SAMPLE_COUNT;
+    const uint32_t r = (sum->r + half) / CW_RENDER_SAMPLE_COUNT;
+    const uint32_t a = (sum->a + half) / CW_RENDER_SAMPLE_COUNT;
+    if (a != 0) {
+        cw_render_put_pixel(surface, x, y, (a << 24) | (r << 16) | (g << 8) | b);
     }
 }
 
-void cw_render_draw_line(CW_Surface* surface, int x1, int y1, int x2, int y2, CW_Color c) {
-    CW_DEBUG(surface != NULL && surface->pixels != NULL);
-    CW_DEBUG(surface->w > 0 && surface->h > 0);
-    cw_render_put_line(surface, x1, y1, x2, y2, cw_color_to_pixel(c));
+static bool cw_render_clip_bounds(
+    const CW_Surface* surface,
+    double min_x,
+    double min_y,
+    double max_x,
+    double max_y,
+    int* left,
+    int* top,
+    int* right,
+    int* bottom) {
+    if (!isfinite(min_x) || !isfinite(min_y) || !isfinite(max_x) || !isfinite(max_y)) {
+        return false;
+    }
+
+    const double clipped_left = fmax(min_x, 0.0);
+    const double clipped_top = fmax(min_y, 0.0);
+    const double clipped_right = fmin(max_x, (double)surface->w);
+    const double clipped_bottom = fmin(max_y, (double)surface->h);
+    if (!(clipped_left < clipped_right) || !(clipped_top < clipped_bottom)) {
+        return false;
+    }
+
+    *left = (int)floor(clipped_left);
+    *top = (int)floor(clipped_top);
+    *right = (int)ceil(clipped_right) - 1;
+    *bottom = (int)ceil(clipped_bottom) - 1;
+    if (*left < 0) *left = 0;
+    if (*top < 0) *top = 0;
+    if (*right >= surface->w) *right = surface->w - 1;
+    if (*bottom >= surface->h) *bottom = surface->h - 1;
+    return *left <= *right && *top <= *bottom;
 }
 
-void cw_render_draw_bar(CW_Surface* surface, int x1, int y1, int x2, int y2, int t, CW_Color c) {
-    CW_DEBUG(surface != NULL && surface->pixels != NULL);
-    CW_DEBUG(surface->w > 0 && surface->h > 0);
-
-    if (t <= 1) {
-        if (t == 1) cw_render_draw_line(surface, x1, y1, x2, y2, c);
+static void cw_render_rasterize_solid(
+    CW_Surface* surface,
+    double min_x,
+    double min_y,
+    double max_x,
+    double max_y,
+    uint32_t color,
+    CW_RenderInsideFn inside,
+    const void* shape) {
+    int left, top, right, bottom;
+    if (color == 0 || !cw_render_clip_bounds(surface, min_x, min_y, max_x, max_y, &left, &top, &right, &bottom)) {
         return;
     }
 
-    if (x1 == x2 && y1 == y2) return;
+    for (int y = top; y <= bottom; ++y) {
+        for (int x = left; x <= right; ++x) {
+            CW_RenderSampleSum sum = {0};
+            for (int sy = 0; sy < CW_RENDER_SAMPLE_DIM; ++sy) {
+                const double py = (double)y + cw_render_sample_offsets[sy];
+                for (int sx = 0; sx < CW_RENDER_SAMPLE_DIM; ++sx) {
+                    const double px = (double)x + cw_render_sample_offsets[sx];
+                    if (inside(px, py, shape)) {
+                        cw_render_accumulate_sample(&sum, color);
+                    }
+                }
+            }
+            cw_render_commit_samples(surface, x, y, &sum);
+        }
+    }
+}
 
-    if (x2 < x1 || (x2 == x1 && y2 < y1)) {
-        const int swap_x = x1;
-        const int swap_y = y1;
-        x1 = x2;
-        y1 = y2;
-        x2 = swap_x;
-        y2 = swap_y;
+static bool cw_render_point_inside(double x, double y, const void* data) {
+    const CW_RenderPointShape* point = data;
+    return fabs(x - point->x) <= point->half_size && fabs(y - point->y) <= point->half_size;
+}
+
+static bool cw_render_segment_inside(double x, double y, const void* data) {
+    const CW_RenderSegmentShape* segment = data;
+    const double rx = x - segment->origin_x;
+    const double ry = y - segment->origin_y;
+    const double along = rx * segment->unit_x + ry * segment->unit_y;
+    const double perpendicular = -rx * segment->unit_y + ry * segment->unit_x;
+    return along >= segment->start && along <= segment->end && fabs(perpendicular) <= segment->half_thickness;
+}
+
+static bool cw_render_ring_inside(double x, double y, const void* data) {
+    const CW_RenderRingShape* ring = data;
+    const double dx = x - ring->cx;
+    const double dy = y - ring->cy;
+    const double distance_squared = dx * dx + dy * dy;
+    return distance_squared >= ring->inner_radius * ring->inner_radius &&
+           distance_squared <= ring->outer_radius * ring->outer_radius;
+}
+
+void cw_render_draw_point(CW_Surface* surface, double x, double y, CW_Color c) {
+    CW_DEBUG(surface != NULL && surface->pixels != NULL);
+    CW_DEBUG(surface->w > 0 && surface->h > 0);
+    const CW_RenderPointShape point = {
+        .x = x,
+        .y = y,
+        .half_size = 0.5,
+    };
+    cw_render_rasterize_solid(
+        surface, x - point.half_size, y - point.half_size, x + point.half_size, y + point.half_size,
+        cw_color_to_pixel(c), cw_render_point_inside, &point);
+}
+
+void cw_render_draw_line(CW_Surface* surface, double x1, double y1, double x2, double y2, CW_Color c) {
+    CW_DEBUG(surface != NULL && surface->pixels != NULL);
+    CW_DEBUG(surface->w > 0 && surface->h > 0);
+    if (!isfinite(x1) || !isfinite(y1) || !isfinite(x2) || !isfinite(y2)) return;
+    if (x1 == x2 && y1 == y2) {
+        cw_render_draw_point(surface, x1, y1, c);
+        return;
+    }
+    cw_render_draw_bar(surface, x1, y1, x2, y2, 1.0, c);
+}
+
+void cw_render_draw_bar(CW_Surface* surface, double x1, double y1, double x2, double y2, double t, CW_Color c) {
+    CW_DEBUG(surface != NULL && surface->pixels != NULL);
+    CW_DEBUG(surface->w > 0 && surface->h > 0);
+    if (!isfinite(x1) || !isfinite(y1) || !isfinite(x2) || !isfinite(y2) || !isfinite(t) || !(t > 0.0)) {
+        return;
     }
 
-    const uint32_t p = cw_color_to_pixel(c);
-    const double dx = (double)x2 - x1;
-    const double dy = (double)y2 - y1;
+    const double dx = x2 - x1;
+    const double dy = y2 - y1;
     const double length = sqrt(dx * dx + dy * dy);
-    const double unit_x = dx / length;
-    const double unit_y = dy / length;
-
-    const int64_t margin = ((int64_t)t + 1) / 2 + 1;
-    int64_t min_x = (x1 < x2 ? x1 : x2) - margin;
-    int64_t max_x = (x1 > x2 ? x1 : x2) + margin;
-    int64_t min_y = (y1 < y2 ? y1 : y2) - margin;
-    int64_t max_y = (y1 > y2 ? y1 : y2) + margin;
-
-    if (min_x < 0) min_x = 0;
-    if (min_y < 0) min_y = 0;
-    if (max_x >= surface->w) max_x = (int64_t)surface->w - 1;
-    if (max_y >= surface->h) max_y = (int64_t)surface->h - 1;
-    if (min_x > max_x || min_y > max_y) return;
+    if (!(length > 0.0) || !isfinite(length)) return;
 
     const double half_t = t * 0.5;
-    for (int64_t y = min_y; y <= max_y; ++y) {
-        for (int64_t x = min_x; x <= max_x; ++x) {
-            const double rx = (double)x - x1;
-            const double ry = (double)y - y1;
-            const double along = rx * unit_x + ry * unit_y;
-            const double perp = -rx * unit_y + ry * unit_x;
-            if (along >= 0.0 && along <= length && perp >= -half_t && perp < half_t) {
-                cw_render_put_pixel(surface, x, y, p);
-            }
-        }
-    }
+    const CW_RenderSegmentShape segment = {
+        .origin_x = x1,
+        .origin_y = y1,
+        .unit_x = dx / length,
+        .unit_y = dy / length,
+        .start = 0.0,
+        .end = length,
+        .half_thickness = half_t,
+    };
+    cw_render_rasterize_solid(
+        surface, fmin(x1, x2) - half_t, fmin(y1, y2) - half_t, fmax(x1, x2) + half_t, fmax(y1, y2) + half_t,
+        cw_color_to_pixel(c), cw_render_segment_inside, &segment);
 }
 
-void cw_render_draw_circle(CW_Surface* surface, int cx, int cy, int r, CW_Color c) {
+void cw_render_draw_circle(CW_Surface* surface, double cx, double cy, double r, CW_Color c) {
     CW_DEBUG(surface != NULL && surface->pixels != NULL);
     CW_DEBUG(surface->w > 0 && surface->h > 0);
+    cw_render_draw_ring(surface, cx, cy, r, 1.0, c);
+}
 
-    uint32_t p = cw_color_to_pixel(c);
-    if (r <= 0) {
-        if (r == 0) cw_render_put_pixel(surface, cx, cy, p);
+void cw_render_draw_disk(CW_Surface* surface, double cx, double cy, double r, CW_Color c) {
+    CW_DEBUG(surface != NULL && surface->pixels != NULL);
+    CW_DEBUG(surface->w > 0 && surface->h > 0);
+    if (!isfinite(cx) || !isfinite(cy) || !isfinite(r) || !(r > 0.0)) return;
+    const CW_RenderRingShape disk = {
+        .cx = cx,
+        .cy = cy,
+        .inner_radius = 0.0,
+        .outer_radius = r,
+    };
+    cw_render_rasterize_solid(
+        surface, cx - r, cy - r, cx + r, cy + r, cw_color_to_pixel(c), cw_render_ring_inside, &disk);
+}
+
+void cw_render_draw_ring(CW_Surface* surface, double cx, double cy, double r, double t, CW_Color c) {
+    CW_DEBUG(surface != NULL && surface->pixels != NULL);
+    CW_DEBUG(surface->w > 0 && surface->h > 0);
+    if (!isfinite(cx) || !isfinite(cy) || !isfinite(r) || !isfinite(t) || r < 0.0 || !(t > 0.0)) {
         return;
     }
 
-    int64_t x = r;
-    int64_t y = 0;
-    int64_t err = 1 - x;
-
-    while (x >= y) {
-        cw_render_put_pixel(surface, cx - x, cy + y, p);
-        cw_render_put_pixel(surface, cx + x, cy + y, p);
-        cw_render_put_pixel(surface, cx - x, cy - y, p);
-        cw_render_put_pixel(surface, cx + x, cy - y, p);
-        cw_render_put_pixel(surface, cx - y, cy + x, p);
-        cw_render_put_pixel(surface, cx + y, cy + x, p);
-        cw_render_put_pixel(surface, cx - y, cy - x, p);
-        cw_render_put_pixel(surface, cx + y, cy - x, p);
-
-        y++;
-        if (err < 0) {
-            err += 2 * y + 1;
-        } else {
-            x--;
-            err += 2 * (y - x) + 1;
-        }
-    }
-}
-void cw_render_draw_disk(CW_Surface* surface, int cx, int cy, int r, CW_Color c) {
-    CW_DEBUG(surface != NULL && surface->pixels != NULL);
-    CW_DEBUG(surface->w > 0 && surface->h > 0);
-
-    uint32_t p = cw_color_to_pixel(c);
-    if (r <= 0) {
-        if (r == 0) cw_render_put_pixel(surface, cx, cy, p);
-        return;
-    }
-
-    int64_t x = r;
-    int64_t y = 0;
-    int64_t err = 1 - x;
-
-    while (x >= y) {
-        cw_render_put_line(surface, cx - x, cy + y, cx + x, cy + y, p);
-        cw_render_put_line(surface, cx - x, cy - y, cx + x, cy - y, p);
-        cw_render_put_line(surface, cx - y, cy + x, cx + y, cy + x, p);
-        cw_render_put_line(surface, cx - y, cy - x, cx + y, cy - x, p);
-
-        y++;
-        if (err < 0) {
-            err += 2 * y + 1;
-        } else {
-            x--;
-            err += 2 * (y - x) + 1;
-        }
-    }
-}
-
-void cw_render_draw_ring(CW_Surface* surface, int cx, int cy, int r, int t, CW_Color c) {
-    CW_DEBUG(surface != NULL && surface->pixels != NULL);
-    CW_DEBUG(surface->w > 0 && surface->h > 0);
-
-    if (r < 0 || t <= 0) {
-        return;
-    }
-
-    uint32_t p = cw_color_to_pixel(c);
-    int64_t or = 2 * (int64_t)r + t - 1;
-    int64_t ir = 2 * (int64_t)r - t + 1;
-    if (ir < 0) ir = 0;
-    int64_t ox2 = or;
-    int64_t ix2 = ir;
-    int64_t y = 0;
-    int64_t oe2 = 2 - or;
-    int64_t ie2 = 2 - ir;
-
-    while (ox2 >= y * 2) {
-        int64_t ox = ox2 / 2;
-        int64_t ix = y * 2 > ix2 ? y : ix2 / 2;
-        cw_render_put_line(surface, cx - ox, cy + y, cx - ix, cy + y, p);
-        cw_render_put_line(surface, cx + ox, cy + y, cx + ix, cy + y, p);
-        cw_render_put_line(surface, cx - ox, cy - y, cx - ix, cy - y, p);
-        cw_render_put_line(surface, cx + ox, cy - y, cx + ix, cy - y, p);
-        cw_render_put_line(surface, cx - y, cy + ox, cx - y, cy + ix, p);
-        cw_render_put_line(surface, cx + y, cy + ox, cx + y, cy + ix, p);
-        cw_render_put_line(surface, cx - y, cy - ox, cx - y, cy - ix, p);
-        cw_render_put_line(surface, cx + y, cy - ox, cx + y, cy - ix, p);
-        y++;
-        if (oe2 < 0) {
-            oe2 += 4 * y + 2;
-        } else {
-            ox2 -= 2;
-            oe2 += 2 * (2 * y - ox2) + 2;
-        }
-        if (ix2 > 0) {
-            if (ie2 < 0) {
-                ie2 += 4 * y + 2;
-            } else {
-                ix2 -= 2;
-                ie2 += 2 * (2 * y - ix2) + 2;
-            }
-        }
-    }
+    const CW_RenderRingShape ring = {
+        .cx = cx,
+        .cy = cy,
+        .inner_radius = fmax(0.0, r - t * 0.5),
+        .outer_radius = r + t * 0.5,
+    };
+    cw_render_rasterize_solid(
+        surface, cx - ring.outer_radius, cy - ring.outer_radius, cx + ring.outer_radius, cy + ring.outer_radius,
+        cw_color_to_pixel(c), cw_render_ring_inside, &ring);
 }
 
 void cw_render_draw_arm(
-    CW_Surface* surface, int cx, int cy, int gap, int length, int thickness, int angle_deg, CW_Color c) {
+    CW_Surface* surface,
+    double cx,
+    double cy,
+    double gap,
+    double length,
+    double thickness,
+    double angle_deg,
+    CW_Color c) {
     CW_DEBUG(surface != NULL && surface->pixels != NULL);
     CW_DEBUG(surface->w > 0 && surface->h > 0);
 
-    if (gap < 0 || length <= gap || thickness <= 0) return;
+    if (!isfinite(cx) || !isfinite(cy) || !isfinite(gap) || !isfinite(length) || !isfinite(thickness) ||
+        !isfinite(angle_deg) || gap < 0.0 || length <= gap || !(thickness > 0.0)) {
+        return;
+    }
 
-    const double angle = (angle_deg % 360) * 3.14159265358979323846 / 180.0;
+    const double angle = angle_deg * 3.14159265358979323846 / 180.0;
     const double unit_x = cos(angle);
     const double unit_y = -sin(angle);
-    const double near_x = (double)cx + gap * unit_x;
-    const double near_y = (double)cy + gap * unit_y;
-    const double far_x = (double)cx + length * unit_x;
-    const double far_y = (double)cy + length * unit_y;
     const double half_t = thickness * 0.5;
-
-    int64_t min_x = (int64_t)floor(fmin(near_x, far_x) - half_t) - 1;
-    int64_t max_x = (int64_t)ceil(fmax(near_x, far_x) + half_t) + 1;
-    int64_t min_y = (int64_t)floor(fmin(near_y, far_y) - half_t) - 1;
-    int64_t max_y = (int64_t)ceil(fmax(near_y, far_y) + half_t) + 1;
-
-    if (min_x < 0) min_x = 0;
-    if (min_y < 0) min_y = 0;
-    if (max_x >= surface->w) max_x = (int64_t)surface->w - 1;
-    if (max_y >= surface->h) max_y = (int64_t)surface->h - 1;
-    if (min_x > max_x || min_y > max_y) return;
-
-    const uint32_t p = cw_color_to_pixel(c);
-    for (int64_t y = min_y; y <= max_y; ++y) {
-        for (int64_t x = min_x; x <= max_x; ++x) {
-            const double rx = (double)x - cx;
-            const double ry = (double)y - cy;
-            const double along = rx * unit_x + ry * unit_y;
-            const double perp = -rx * unit_y + ry * unit_x;
-            if (along >= gap && along <= length && perp >= -half_t && perp < half_t) {
-                cw_render_put_pixel(surface, x, y, p);
-            }
-        }
-    }
+    const double near_x = cx + gap * unit_x;
+    const double near_y = cy + gap * unit_y;
+    const double far_x = cx + length * unit_x;
+    const double far_y = cy + length * unit_y;
+    const CW_RenderSegmentShape arm = {
+        .origin_x = cx,
+        .origin_y = cy,
+        .unit_x = unit_x,
+        .unit_y = unit_y,
+        .start = gap,
+        .end = length,
+        .half_thickness = half_t,
+    };
+    cw_render_rasterize_solid(
+        surface, fmin(near_x, far_x) - half_t, fmin(near_y, far_y) - half_t, fmax(near_x, far_x) + half_t,
+        fmax(near_y, far_y) + half_t, cw_color_to_pixel(c), cw_render_segment_inside, &arm);
 }
 
 void cw_render_draw_cross(CW_Surface* surface, const CW_Cross* cross) {
     CW_DEBUG(surface != NULL && surface->pixels != NULL && cross != NULL);
     CW_DEBUG(surface->w > 0 && surface->h > 0);
 
-    int cc_x = surface->w / 2 + cross->cross_x;
-    int cc_y = surface->h / 2 + cross->cross_y;
+    const double cc_x = (double)surface->w * 0.5 + (double)cross->cross_x;
+    const double cc_y = (double)surface->h * 0.5 + (double)cross->cross_y;
 
     if (cross->image.pixels != NULL) {
-        const int image_x = surface->w / 2 + cross->image_x - cross->image.w / 2;
-        const int image_y = surface->h / 2 + cross->image_y - cross->image.h / 2;
+        const double image_x = (double)surface->w * 0.5 + (double)cross->image_x - (double)cross->image.w * 0.5;
+        const double image_y = (double)surface->h * 0.5 + (double)cross->image_y - (double)cross->image.h * 0.5;
         cw_render_draw_image(surface, &cross->image, image_x, image_y);
     }
 
@@ -339,7 +341,7 @@ void cw_render_draw_cross(CW_Surface* surface, const CW_Cross* cross) {
             if (!enabled[i]) continue;
             cw_render_draw_arm(
                 surface, cc_x, cc_y, cross->arms.gap, cross->arms.length, cross->arms.thickness,
-                cross->angle_deg + i * 90.0, cross->arms.color);
+                (double)cross->angle_deg + (double)i * 90.0, cross->arms.color);
         }
     }
 
@@ -349,17 +351,41 @@ void cw_render_draw_cross(CW_Surface* surface, const CW_Cross* cross) {
     }
 }
 
-void cw_render_draw_image(CW_Surface* surface, const CW_Image* img, int x, int y) {
+void cw_render_draw_image(CW_Surface* surface, const CW_Image* img, double x, double y) {
     CW_DEBUG(surface != NULL && surface->pixels != NULL);
     CW_DEBUG(surface->w > 0 && surface->h > 0);
     CW_DEBUG(img != NULL && img->pixels != NULL);
     CW_DEBUG(img->w > 0 && img->h > 0);
+    if (img == NULL || img->pixels == NULL || img->w <= 0 || img->h <= 0 || !isfinite(x) || !isfinite(y)) {
+        return;
+    }
 
-    for (int64_t i = 0; i < img->w; ++i) {
-        if (x + i >= surface->w) break;
-        for (int64_t j = 0; j < img->h; ++j) {
-            if (y + j >= surface->h) break;
-            cw_render_put_pixel(surface, x + i, y + j, img->pixels[(size_t)j * img->w + i]);
+    const double max_x = x + (double)img->w;
+    const double max_y = y + (double)img->h;
+    int left, top, right, bottom;
+    if (!cw_render_clip_bounds(surface, x, y, max_x, max_y, &left, &top, &right, &bottom)) {
+        return;
+    }
+
+    for (int py = top; py <= bottom; ++py) {
+        for (int px = left; px <= right; ++px) {
+            CW_RenderSampleSum sum = {0};
+            for (int sy = 0; sy < CW_RENDER_SAMPLE_DIM; ++sy) {
+                const double sample_y = (double)py + cw_render_sample_offsets[sy];
+                const double image_y = sample_y - y;
+                if (image_y < 0.0 || image_y >= (double)img->h) continue;
+                const int source_y = (int)image_y;
+
+                for (int sx = 0; sx < CW_RENDER_SAMPLE_DIM; ++sx) {
+                    const double sample_x = (double)px + cw_render_sample_offsets[sx];
+                    const double image_x = sample_x - x;
+                    if (image_x < 0.0 || image_x >= (double)img->w) continue;
+                    const int source_x = (int)image_x;
+                    cw_render_accumulate_sample(
+                        &sum, img->pixels[(size_t)source_y * (size_t)img->w + (size_t)source_x]);
+                }
+            }
+            cw_render_commit_samples(surface, px, py, &sum);
         }
     }
 }
