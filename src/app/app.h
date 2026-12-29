@@ -7,6 +7,10 @@
 #include "tray.h"
 #include "webview/webview.h"
 
+#define CW_APP_MAIN_WINDOW_CLASS L"CCrossMainWnd"
+#define CW_APP_SINGLE_INSTANCE_MUTEX L"Local\\Chrollis.CCross.SingleInstance"
+#define CW_APP_ACTIVATE_MESSAGE (WM_APP + 3)
+
 typedef struct CW_App {
     HINSTANCE instance;
     HICON icon;                // shared resource

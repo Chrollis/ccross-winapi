@@ -10,7 +10,6 @@
 #include "path.h"
 #include "webview_host.h"
 
-static LPCWSTR kMainWndClass = L"CCrossMainWnd";
 static const char kUiDevUrl[] = "http://127.0.0.1:5173/";
 static const char kUiHostedUrl[] = "https://ccross.local/index.html";
 static const wchar_t kUiHostName[] = L"ccross.local";
@@ -268,6 +267,9 @@ static LRESULT CALLBACK app_main_wnd_proc(
         case kMsgUpdateOverlay:
             if (app != NULL) app_update_overlay(app);
             return 0;
+        case CW_APP_ACTIVATE_MESSAGE:
+            if (app != NULL && app->ui_revealed) app_show_main_window(app);
+            return 0;
         case kMsgTray:
             if (app != NULL) {
                 const UINT event = LOWORD(lParam);
@@ -364,7 +366,7 @@ bool cw_app_init(CW_App* app, HINSTANCE hInstance) {
     WNDCLASSW window_class = {
         .lpfnWndProc = app_main_wnd_proc,
         .hInstance = hInstance,
-        .lpszClassName = kMainWndClass,
+        .lpszClassName = CW_APP_MAIN_WINDOW_CLASS,
         .hCursor = LoadCursorW(NULL, IDC_ARROW),
         .hIcon = app->icon,
         .hbrBackground = GetSysColorBrush(COLOR_3DFACE),
@@ -380,7 +382,7 @@ bool cw_app_init(CW_App* app, HINSTANCE hInstance) {
     operation = L"CreateWindowExW";
     SetLastError(0);
     app->main_wnd = CreateWindowExW(
-        0, kMainWndClass, L"CCross", WS_OVERLAPPEDWINDOW,
+        0, CW_APP_MAIN_WINDOW_CLASS, L"CCross", WS_OVERLAPPEDWINDOW,
         CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT,
         NULL, NULL, hInstance, app);
     if (app->main_wnd == NULL) goto fail;

@@ -4,6 +4,7 @@ set(APP_SOURCES
     app.c
     config.c
     image.c
+    instance.c
     overlay.c
     path.c
     target.c
